@@ -19,7 +19,7 @@ ln -s "$(command -v force)" ~/bin/sf
 
 ## State
 
-sf mode does not read or write `~/.force`. It uses the files `sf` uses:
+sf mode uses the files `sf` uses, and does not write `~/.force` except to save a refreshed session of a force login (see [Logins saved by force](#logins-saved-by-force)):
 
 | File | Use |
 |---|---|
@@ -35,6 +35,15 @@ sf mode does not read or write `~/.force`. It uses the files `sf` uses:
 A config value is taken from the environment (`SF_TARGET_ORG`, `SF_TARGET_DEV_HUB`, `SF_ORG_API_VERSION`, `SF_ORG_INSTANCE_URL`, `SF_ORG_MAX_QUERY_LIMIT`, `SF_DISABLE_TELEMETRY`, and the `SFDX_` names), then the project file, then the global file. `--target-org` and `--target-dev-hub` are used before any of them.
 
 Logins, aliases and config values written by this mode were read by `sf` 2.138.6 in testing, and the reverse. A refreshed access token is saved to the authorization file.
+
+## Logins saved by force
+
+A login saved by `force login` (a file in `~/.force/accounts`) can be used as the org of a command without logging in again with `sf org login`:
+
+- `--target-org` and `--target-dev-hub` take the name of a force login, as `force --account` does. A username or alias with an sf authorization file is used first.
+- With no `--target-org` and no `target-org` config value (file or `SF_TARGET_ORG`), the org is force's active login, the one `force active` shows. A `target-org` config value is used before it.
+
+The session refreshes as it does in force, and the refreshed session is saved to the force login. Nothing is copied to the sf state directory, so `sf org list` and the other commands that list authorizations do not show force logins, and `sf` itself cannot use them.
 
 ## Plugins
 

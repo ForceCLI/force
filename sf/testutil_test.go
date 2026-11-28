@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	forceConfig "github.com/ForceCLI/force/config"
 )
 
 // useTempHome points the sf state directories at a temporary home
@@ -15,6 +17,12 @@ func useTempHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	// force resolves its config directory from the home directory when the
+	// program starts, so it is resolved again for the temporary home.  A
+	// test then never reads the logins of the person running it.
+	previousConfig := forceConfig.Config
+	forceConfig.UseConfigBase("force")
+	t.Cleanup(func() { forceConfig.Config = previousConfig })
 	t.Setenv("FORCE_SFDX_STATE_DIRS", "")
 	t.Setenv("SF_USE_GENERIC_UNIX_KEYCHAIN", "true")
 	t.Setenv("FORCE_COLOR", "0")

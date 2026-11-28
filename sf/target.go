@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	forceConfig "github.com/ForceCLI/force/config"
 	"github.com/ForceCLI/force/lib"
 )
 
@@ -51,6 +52,9 @@ func loadOrg(nameOrAlias string) (*targetOrg, error) {
 	username := lib.ResolveSFDXUsername(nameOrAlias)
 	fields, order, err := lib.ReadSFDXAuthFieldsOrdered(username)
 	if err != nil {
+		if org, found, loginErr := loadForceLogin(nameOrAlias); found {
+			return org, loginErr
+		}
 		return nil, err
 	}
 	username = fields.String("username")
@@ -95,6 +99,82 @@ func loadOrg(nameOrAlias string) (*targetOrg, error) {
 	}, nil
 }
 
+// forceLoginFieldOrder is the order of the authorization fields built for a
+// login saved by force, the order sf writes them in.
+var forceLoginFieldOrder = []string{"accessToken", "instanceUrl", "orgId", "username", "loginUrl", "refreshToken", "clientId", "instanceApiVersion", "userId", "namespacePrefix"}
+
+// hasForceLogin reports whether force has a saved login under name: a
+// session created by "force login", stored in the accounts directory of the
+// force config directory.
+func hasForceLogin(name string) bool {
+	if strings.TrimSpace(name) == "" {
+		return false
+	}
+	_, err := forceConfig.Config.Load("accounts", name)
+	return err == nil
+}
+
+// activeForceLogin returns the name of force's active login, or "" when
+// there is none.  It reads the setting without choosing a default, so sf mode
+// writes nothing to the force config directory.
+func activeForceLogin() string {
+	account, err := forceConfig.Config.LoadLocalOrGlobal("current", "account")
+	if err != nil {
+		return ""
+	}
+	account = strings.TrimSpace(account)
+	if !hasForceLogin(account) {
+		return ""
+	}
+	return account
+}
+
+// loadForceLogin builds the org for a login saved by force.  found is false
+// when force has no login under name.  The session refreshes as it does in
+// force, and a refreshed token is saved to the force login, not to the sf
+// state directory.
+func loadForceLogin(name string) (org *targetOrg, found bool, err error) {
+	if !hasForceLogin(name) {
+		return nil, false, nil
+	}
+	force, err := lib.GetForce(name)
+	if err != nil {
+		return nil, true, err
+	}
+	creds := force.Credentials
+	username := name
+	fields := lib.SFDXAuthFields{
+		"accessToken":  creds.AccessToken,
+		"instanceUrl":  strings.TrimRight(creds.InstanceUrl, "/"),
+		"loginUrl":     strings.TrimRight(creds.EndpointUrl, "/"),
+		"refreshToken": creds.RefreshToken,
+		"clientId":     creds.ClientId,
+	}
+	if creds.UserInfo != nil {
+		if creds.UserInfo.UserName != "" {
+			username = creds.UserInfo.UserName
+		}
+		fields["orgId"] = creds.UserInfo.OrgId
+		fields["userId"] = creds.UserInfo.UserId
+		fields["namespacePrefix"] = creds.UserInfo.OrgNamespace
+	}
+	fields["username"] = username
+	if creds.SessionOptions != nil {
+		fields["instanceApiVersion"] = creds.SessionOptions.ApiVersion
+	}
+	alias := aliasFor(username)
+	if alias == "" && name != username {
+		alias = name
+	}
+	return &targetOrg{
+		Username: username,
+		Alias:    alias,
+		Fields:   fields,
+		Order:    forceLoginFieldOrder,
+		Force:    force,
+	}, true, nil
+}
+
 // resolveTargetOrg returns the org a command acts on: the value of
 // --target-org, or the target-org config value.  It also selects the API
 // version from --api-version, the org-api-version config value, or the
@@ -126,6 +206,13 @@ func resolveOrgNamed(name, flagName, configKey, version string) (*targetOrg, err
 		value, found, err := lib.GetSFConfig(configKey)
 		if err != nil {
 			return nil, err
+		}
+		if (!found || value.Value == "") && configKey == lib.SFConfigTargetOrg {
+			// With no target-org config value, the org is force's active
+			// login, as it is for a force command.
+			if active := activeForceLogin(); active != "" {
+				value.Value, found = active, true
+			}
 		}
 		if !found || value.Value == "" {
 			if configKey == lib.SFConfigTargetDevHub {
