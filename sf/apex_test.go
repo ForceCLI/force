@@ -281,6 +281,19 @@ func TestApexRunTestSynchronous(t *testing.T) {
 	}
 }
 
+// A namespaced org reports a Flow test of a synchronous run with the
+// namespace "flowtesting.<namespace>", in lowercase.
+func TestLogicRunTestSynchronousReportsFlowCategoryInNamespacedOrg(t *testing.T) {
+	org := loggedInFakeOrg(t)
+	org.handlers["/services/data/v67.0/tooling/runTestsSynchronous"] = func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"numTestsRun":1,"numFailures":1,"totalTime":86,"successes":[],"failures":[{"id":"","methodName":"Opens","name":"Order_Flow","namespace":"flowtesting.acme","time":14,"message":"","stackTrace":""}]}`)
+	}
+	out, _, _ := run("logic", "run", "test", "-t", "FlowTesting.acme.Order_Flow.Opens", "-y", "--json")
+	if !strings.Contains(out, `"Category": "Flow"`) || !strings.Contains(out, "flowtesting.acme.Order_Flow.Opens") {
+		t.Errorf("%s", out)
+	}
+}
+
 func TestApexLogCommands(t *testing.T) {
 	org := loggedInFakeOrg(t)
 	org.handlers["/services/data/v67.0/tooling/query"] = func(w http.ResponseWriter, r *http.Request) {

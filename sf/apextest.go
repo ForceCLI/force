@@ -1070,8 +1070,11 @@ func runTestsSynchronously(org *targetOrg, request *orderedMap) (*apexTestRun, e
 		}
 		return name
 	}
+	// The org reports the namespace of a Flow test in lowercase:
+	// "flowtesting", or "flowtesting.<namespace>" in a namespaced org.
 	category := func(namespace interface{}) string {
-		if strings.HasPrefix(text(namespace), flowTestPrefix) {
+		reported := strings.ToLower(text(namespace))
+		if reported == "flowtesting" || strings.HasPrefix(reported, "flowtesting.") {
 			return "Flow"
 		}
 		return "Apex"
