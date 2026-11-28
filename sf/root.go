@@ -97,6 +97,14 @@ func Run(args []string, out, errOut io.Writer) int {
 	if status, handled := dispatchPlugin(root, args, out, errOut); handled {
 		return status
 	}
+	// sf reports a command line whose first word names no command or topic
+	// as an unknown command, naming every word before the first flag,
+	// before it looks at the flags.
+	if words := leadingWords(args); len(words) > 0 && words[0] != "help" {
+		if found, _, err := root.Find(words); err == nil && found == root {
+			return writeError(out, errOut, nil, &unknownCommandError{id: strings.Join(words, " ")}, false)
+		}
+	}
 	args, flagDeprecations := rewriteLegacyFlags(root, args)
 	jsonOutput := hasJSONFlag(args)
 	if expanded, err := expandFlagsDir(root, args); err != nil {
@@ -189,7 +197,7 @@ func NewRootCmd() *cobra.Command {
 		Version:       versionString(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
-				return &unknownCommandError{id: args[0]}
+				return &unknownCommandError{id: strings.Join(args, " ")}
 			}
 			return cmd.Help()
 		},
@@ -242,8 +250,9 @@ func newGroup(use, short string, children ...*cobra.Command) *cobra.Command {
 		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
-				id := strings.Join(append(strings.Fields(cmd.CommandPath())[1:], args...), " ")
-				return &unknownCommandError{id: id}
+				path := strings.Fields(cmd.CommandPath())[1:]
+				id := strings.Join(append(path, args...), " ")
+				return &unknownCommandError{id: id, topic: path[0]}
 			}
 			return cmd.Help()
 		},

@@ -150,8 +150,22 @@ func TestUnknownCommandIsUnchangedWithoutAMatchingPlugin(t *testing.T) {
 	useTempHome(t)
 	linkFakePlugin(t, "fake", "1.2.3", "sgd source delta")
 	_, errOut, status := run("nosuch", "command")
-	if status != 127 || !strings.Contains(errOut, "nosuch is not a sf command.") {
-		t.Errorf("status = %d, stderr = %s", status, errOut)
+	want := " ›   Warning: nosuch command is not a sf command.\n ›   Error: Run sf help for a list of available commands.\n"
+	if status != 127 || errOut != want {
+		t.Errorf("status = %d, stderr = %q, want %q", status, errOut, want)
+	}
+}
+
+// A command that a plugin's topic does not have is reported as sf reports
+// an unknown command inside a topic, with the topic in the help hint, even
+// when flags follow it.
+func TestUnknownCommandInAPluginTopicNamesTheTopic(t *testing.T) {
+	useTempHome(t)
+	linkFakePlugin(t, "fake", "1.2.3", "sgd source delta")
+	_, errOut, status := run("sgd", "nosuch", "--file", "x")
+	want := " ›   Warning: sgd nosuch is not a sf command.\n ›   Error: Run sf help sgd for a list of available commands.\n"
+	if status != 127 || errOut != want {
+		t.Errorf("status = %d, stderr = %q, want %q", status, errOut, want)
 	}
 }
 

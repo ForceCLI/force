@@ -35,8 +35,11 @@ func newError(name string, format string, args ...interface{}) *Error {
 }
 
 // unknownCommandError reports an id that matches no command.  sf exits 127.
+// id is every word before the first flag.  topic is the first word when it
+// names a topic, which sf adds to the help hint; it is empty otherwise.
 type unknownCommandError struct {
-	id string
+	id    string
+	topic string
 }
 
 func (e *unknownCommandError) Error() string {
@@ -91,8 +94,8 @@ func writeError(out, errOut io.Writer, cmd *cobra.Command, err error, jsonOutput
 	if unknown, ok := err.(*unknownCommandError); ok {
 		// For a command inside a topic, sf names the topic in the hint.
 		help := binName + " help"
-		if words := strings.Fields(unknown.id); len(words) > 1 {
-			help += " " + words[0]
+		if unknown.topic != "" {
+			help += " " + unknown.topic
 		}
 		fmt.Fprintf(errOut, " ›   Warning: %s is not a sf command.\n", unknown.id)
 		fmt.Fprintf(errOut, " ›   Error: Run %s for a list of available commands.\n", help)

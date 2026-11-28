@@ -109,6 +109,28 @@ func TestUnknownCommandExits127(t *testing.T) {
 	}
 }
 
+// sf names every word before the first flag, reports the unknown command
+// before it looks at the flags, and adds no topic to the hint when the
+// first word is not a topic.
+func TestUnknownCommandNamesEveryWordBeforeTheFirstFlag(t *testing.T) {
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"nosuch", "more", "words", "--json", "-x", "1"}, " ›   Warning: nosuch more words is not a sf command.\n ›   Error: Run sf help for a list of available commands.\n"},
+		{[]string{"nosuch", "-x", "more"}, " ›   Warning: nosuch is not a sf command.\n ›   Error: Run sf help for a list of available commands.\n"},
+		{[]string{"project", "deploy", "nosuch", "more"}, " ›   Warning: project deploy nosuch more is not a sf command.\n ›   Error: Run sf help project for a list of available commands.\n"},
+		{[]string{"org", "nosuch", "--json"}, " ›   Warning: org nosuch is not a sf command.\n ›   Error: Run sf help org for a list of available commands.\n"},
+	}
+	for _, c := range cases {
+		var out, errOut bytes.Buffer
+		status := Run(c.args, &out, &errOut)
+		if status != 127 || errOut.String() != c.want || out.Len() != 0 {
+			t.Errorf("%v: status = %d, stdout = %q, stderr = %q, want %q", c.args, status, out.String(), errOut.String(), c.want)
+		}
+	}
+}
+
 func TestVersion(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if status := Run([]string{"version"}, &out, &errOut); status != 0 {

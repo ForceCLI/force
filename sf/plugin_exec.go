@@ -55,8 +55,18 @@ func dispatchPlugin(root *cobra.Command, args []string, out, errOut io.Writer) (
 	}
 	match, ok := plugins.Find(records, words)
 	if !ok {
-		if found, _, findErr := root.Find(words); findErr == nil && found == root && listPluginTopic(out, records, words) {
+		found, _, findErr := root.Find(words)
+		if findErr != nil || found != root {
+			return 0, false
+		}
+		if listPluginTopic(out, records, words) {
 			return 0, true
+		}
+		// A command that a plugin's topic does not have, such as
+		// "code-analyzer ast-dump", is reported as sf reports an unknown
+		// command inside a topic, flags or not.
+		if !help && isPluginTopic(records, words[0]) {
+			return writeError(out, errOut, nil, &unknownCommandError{id: strings.Join(words, " "), topic: words[0]}, false), true
 		}
 		return 0, false
 	}
@@ -88,6 +98,19 @@ func isBuiltinCommand(root *cobra.Command, words []string) bool {
 		return false
 	}
 	return found.Annotations[topicAnnotation] == "" || len(rest) == 0
+}
+
+// isPluginTopic reports whether word is the first word of a command of a
+// plugin with more words, such as "code-analyzer" for "code-analyzer run".
+func isPluginTopic(records []plugins.Record, word string) bool {
+	for _, record := range records {
+		for _, command := range record.Manifest.Commands {
+			if strings.HasPrefix(command.ID, word+" ") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // listPluginTopic prints the plugin commands whose ids start with words,
