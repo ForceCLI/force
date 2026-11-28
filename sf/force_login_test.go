@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	forceConfig "github.com/ForceCLI/force/config"
 	"github.com/ForceCLI/force/lib"
@@ -90,5 +91,38 @@ func TestTargetOrgWithoutAnyLoginReportsNoDefaultEnvironment(t *testing.T) {
 	_, errOut, _ = run("data", "query", "-o", "missing@example.com", "-q", "SELECT Name FROM Account")
 	if !strings.Contains(errOut, "No authorization information found for missing@example.com.") {
 		t.Errorf("stderr %q", errOut)
+	}
+}
+
+// A synchronous run of a test level has no tests to name, and
+// runTestsSynchronous answers "Provide a tests array."  sf sends it to
+// runTestsAsynchronous and waits for the results.
+func TestLogicRunTestSynchronousTestLevelRunsAsynchronouslyAndWaits(t *testing.T) {
+	org := loggedInFakeOrg(t)
+	request := serveTestRun(org)
+	previous := testPollInterval
+	testPollInterval = time.Millisecond
+	defer func() { testPollInterval = previous }()
+
+	out, errOut, status := run("logic", "run", "test", "--test-category", "Apex", "--test-level", "RunLocalTests", "--synchronous")
+	if status != 100 {
+		t.Fatalf("status %d, stderr %q", status, errOut)
+	}
+	if *request != `{"testLevel":"RunLocalTests","category":["Apex"],"skipCodeCoverage":true}` {
+		t.Errorf("request = %s", *request)
+	}
+	for _, r := range org.requests {
+		if strings.Contains(r, "runTestsSynchronous") {
+			t.Errorf("sent %s", r)
+		}
+	}
+	if !strings.Contains(out, "GreeterTest.passes") {
+		t.Errorf("report lacks the test results:\n%s", out)
+	}
+
+	// With --json sf prints the Id of the run instead of waiting.
+	out, _, status = run("logic", "run", "test", "--test-category", "Apex", "--test-level", "RunLocalTests", "--synchronous", "--json")
+	if status != 0 || !strings.Contains(out, `"testRunId": "707000000000001AAA"`) {
+		t.Errorf("--json: status %d\n%s", status, out)
 	}
 }

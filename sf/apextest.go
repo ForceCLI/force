@@ -1023,6 +1023,10 @@ func (r *apexTestRun) junit(org *targetOrg, commandTime time.Duration) string {
 	return b.String()
 }
 
+// synchronousRunWaitMinutes is how long a --synchronous run sent to
+// runTestsAsynchronous is polled for its results.
+const synchronousRunWaitMinutes = 60
+
 // runTestsSynchronously runs tests through runTestsSynchronous, which
 // answers with the results.
 func runTestsSynchronously(org *targetOrg, request *orderedMap) (*apexTestRun, error) {
@@ -1353,8 +1357,15 @@ func newRunTestCmd(kind testKind) *cobra.Command {
 			}
 			started := time.Now()
 			synchronous, _ := cmd.Flags().GetBool("synchronous")
+			// runTestsSynchronous takes named tests only ("Provide a tests
+			// array").  sf sends a synchronous run of a test level or a
+			// category to runTestsAsynchronous and waits for its results,
+			// unless --json is given, when it prints the Id of the run.
+			_, named := request.Get("tests")
+			jsonOutput, _ := cmd.Flags().GetBool("json")
+			waitForResults := synchronous && !named && !jsonOutput
 			var run *apexTestRun
-			if synchronous {
+			if synchronous && named {
 				run, err = runTestsSynchronously(org, request)
 				if err != nil {
 					return err
@@ -1392,7 +1403,11 @@ func newRunTestCmd(kind testKind) *cobra.Command {
 					})
 				}
 				wait, _ := cmd.Flags().GetInt("wait")
-				if !cmd.Flags().Changed("wait") {
+				switch {
+				case cmd.Flags().Changed("wait"):
+				case waitForResults:
+					wait = synchronousRunWaitMinutes
+				default:
 					return notWaiting()
 				}
 				interval := testPollInterval
