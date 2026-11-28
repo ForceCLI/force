@@ -1,0 +1,20 @@
+Analyze your code to ensure it adheres to best practices.
+
+USAGE
+  $ sf code-analyzer COMMAND
+
+COMMANDS
+  code-analyzer ast-dump  Dump the Abstract Syntax
+                          Tree (AST) for a given
+                          source file.
+  code-analyzer config    Output the current state
+                          of configuration for
+                          Code Analyzer.
+  code-analyzer rules     List the rules that are
+                          available to analyze
+                          your code.
+  code-analyzer run       Analyze your code with a
+                          selection of rules to
+                          ensure good coding
+                          practices.
+

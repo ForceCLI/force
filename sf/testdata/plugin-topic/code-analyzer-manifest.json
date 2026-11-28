@@ -1,0 +1,33 @@
+{
+  "name": "code-analyzer",
+  "version": "5.16.0",
+  "protocol": 1,
+  "commands": [
+    {
+      "id": "code-analyzer ast-dump",
+      "summary": "Dump the Abstract Syntax Tree (AST) for a given source file.",
+      "org": "none"
+    },
+    {
+      "id": "code-analyzer config",
+      "summary": "Output the current state of configuration for Code Analyzer.",
+      "org": "none"
+    },
+    {
+      "id": "code-analyzer rules",
+      "summary": "List the rules that are available to analyze your code.",
+      "org": "none"
+    },
+    {
+      "id": "code-analyzer run",
+      "summary": "Analyze your code with a selection of rules to ensure good coding practices.",
+      "org": "optional"
+    }
+  ],
+  "topics": [
+    {
+      "id": "code-analyzer",
+      "summary": "Analyze your code to ensure it adheres to best practices."
+    }
+  ]
+}

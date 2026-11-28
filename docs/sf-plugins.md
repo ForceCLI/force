@@ -109,7 +109,9 @@ A plugin describes itself with a manifest:
 | `commands[].id` | The words a user types after `sf`, separated by single spaces. No word starts with `-` or contains `:`. |
 | `commands[].summary` | One line for `sf commands`. |
 | `commands[].org` | `none` (the default), `optional` or `required`. See "Org Access". |
-| `topics[]` | Optional descriptions of id prefixes. |
+| `topics[]` | Optional descriptions of id prefixes. `id` is the prefix (words separated by single spaces) and `summary` its description. |
+
+`sf help <topic>` and `sf <topic>`, for a prefix of plugin command ids that no built-in command has, print the topic help sf prints: the topic's summary, `USAGE`, the subtopics (`TOPICS`) and the commands (`COMMANDS`) one word deeper, with their summaries wrapped at the terminal width (`OCLIF_COLUMNS`, or 80 columns when stdout is not a terminal). As in sf, a topic that `topics[]` does not describe takes the summary of the first command whose id starts with it, and a prefix is listed under `TOPICS` only when a command id continues below it. sf itself answers `sf <topic>` with a prompt that asks which command was meant; this mode prints the topic help instead.
 
 Run with the single argument `sf-plugin-manifest`, the executable prints its manifest as JSON on stdout and exits with status 0. `sf plugins link` and `sf plugins publish` read the manifest this way. For an installed plugin the manifest is read from the registry, and the executable is not run until one of its commands is.
 

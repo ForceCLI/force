@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -113,34 +112,16 @@ func isPluginTopic(records []plugins.Record, word string) bool {
 	return false
 }
 
-// listPluginTopic prints the plugin commands whose ids start with words,
-// and reports whether there are any.  It answers a command line that names
-// a topic of a plugin, such as "sgd", and no command.
+// listPluginTopic prints the help of a topic of the installed plugins, as
+// "sf help <topic>" prints it, and reports whether words name such a
+// topic.  It answers a command line that names a topic of a plugin, such
+// as "code-analyzer", and no command.
 func listPluginTopic(out io.Writer, records []plugins.Record, words []string) bool {
-	prefix := strings.Join(words, " ") + " "
-	var rows [][2]string
-	for _, record := range records {
-		for _, command := range record.Manifest.Commands {
-			if strings.HasPrefix(command.ID, prefix) {
-				rows = append(rows, [2]string{command.ID, command.Summary})
-			}
-		}
+	help, ok := pluginTopicHelp(records, words, helpWidth(out), helpColorEnabled(out))
+	if ok {
+		io.WriteString(out, help)
 	}
-	if len(rows) == 0 {
-		return false
-	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i][0] < rows[j][0] })
-	width := 0
-	for _, row := range rows {
-		if len(row[0]) > width {
-			width = len(row[0])
-		}
-	}
-	fmt.Fprintf(out, "%s\n", paint(out, styleBold, "COMMANDS"))
-	for _, row := range rows {
-		fmt.Fprintf(out, "  %-*s  %s\n", width, row[0], row[1])
-	}
-	return true
+	return ok
 }
 
 // runPlugin starts the executable of a plugin with args, which begin with

@@ -172,10 +172,20 @@ func TestUnknownCommandInAPluginTopicNamesTheTopic(t *testing.T) {
 func TestPluginTopicListsItsCommands(t *testing.T) {
 	useTempHome(t)
 	linkFakePlugin(t, "fake", "1.2.3", "sgd source delta", "sgd source other")
+	t.Setenv("FORCE_COLOR", "")
+	t.Setenv("OCLIF_COLUMNS", "")
+	// "sgd" has no command one word deeper, so its help lists the
+	// subtopic "sgd source", described as oclif describes an undeclared
+	// topic: with the summary of its first command.
 	out, _, status := run("sgd")
-	want := "COMMANDS\n  sgd source delta  Summary of sgd source delta.\n  sgd source other  Summary of sgd source other.\n"
+	want := "Summary of sgd source delta.\n\nUSAGE\n  $ sf sgd COMMAND\n\nTOPICS\n  sgd source  Summary of sgd source delta.\n\n"
 	if status != 0 || out != want {
 		t.Errorf("status = %d, stdout =\n%s\nwant\n%s", status, out, want)
+	}
+	out, _, status = run("sgd", "source")
+	want = "Summary of sgd source delta.\n\nUSAGE\n  $ sf sgd source COMMAND\n\nCOMMANDS\n  sgd source delta  Summary of sgd source delta.\n  sgd source other  Summary of sgd source other.\n\n"
+	if status != 0 || out != want {
+		t.Errorf("sgd source: status = %d, stdout =\n%s\nwant\n%s", status, out, want)
 	}
 }
 

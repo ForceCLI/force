@@ -1,0 +1,15 @@
+Analyze your code to ensure it adheres to best practices.
+
+[34m[1mUSAGE[22m[39m
+  [32m$[39m [94msf[39m code-analyzer COMMAND
+
+[34m[1mCOMMANDS[22m[39m
+  [94mcode-analyzer ast-dump[39m  Dump the Abstract Syntax Tree (AST) for a given source
+                          file.
+  [94mcode-analyzer config[39m    Output the current state of configuration for Code
+                          Analyzer.
+  [94mcode-analyzer rules[39m     List the rules that are available to analyze your
+                          code.
+  [94mcode-analyzer run[39m       Analyze your code with a selection of rules to ensure
+                          good coding practices.
+
