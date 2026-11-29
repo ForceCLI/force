@@ -492,6 +492,51 @@ func waitForTestRun(org *targetOrg, testRunID string, timeout time.Duration, int
 	}
 }
 
+// flowResultSettleWait is the longest a run waits for the results of its
+// Flow tests after its queue items have finished.
+var flowResultSettleWait = 2 * time.Minute
+
+// waitForFlowTestResults waits for the FlowTestResult rows of a finished
+// run.  An org goes on writing those rows after the queue items of the run
+// report Completed (observed: 25 rows when the items finished, 43 a few
+// minutes later), and no status field of the run was found to change when
+// the last row is written.  The rows are taken to be complete when every
+// Flow queue item has at least one and two checks in a row count the same
+// number.  sf reads them once, as soon as the queue items finish.
+func waitForFlowTestResults(org *targetOrg, flowItems []string, interval time.Duration) error {
+	if len(flowItems) == 0 {
+		return nil
+	}
+	deadline := time.Now().Add(flowResultSettleWait)
+	previous := -1
+	for {
+		total := 0
+		withResults := map[string]bool{}
+		for start := 0; start < len(flowItems); start += 100 {
+			end := start + 100
+			if end > len(flowItems) {
+				end = len(flowItems)
+			}
+			records, err := toolingRecords(org, fmt.Sprintf("SELECT Id, ApexTestQueueItemId FROM FlowTestResult WHERE ApexTestQueueItemId IN (%s)", quoteIds(flowItems[start:end])))
+			if err != nil {
+				return err
+			}
+			total += len(records)
+			for _, record := range records {
+				withResults[text(record.values["ApexTestQueueItemId"])] = true
+			}
+		}
+		if len(withResults) == len(flowItems) && total == previous {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return nil
+		}
+		previous = total
+		time.Sleep(interval)
+	}
+}
+
 func loadTestRun(org *targetOrg, testRunID string, queueItems testQueueItems) (*apexTestRun, error) {
 	queueItemIDs := queueItems.apex
 	run := &apexTestRun{TestRunId: testRunID}
@@ -1422,6 +1467,9 @@ func newRunTestCmd(kind testKind) *cobra.Command {
 				}
 				if !finished {
 					return notWaiting()
+				}
+				if err := waitForFlowTestResults(org, queueItemIDs.flow, interval); err != nil {
+					return err
 				}
 				run, err = loadTestRun(org, testRunID, queueItemIDs)
 				if err != nil {

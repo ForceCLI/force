@@ -210,3 +210,42 @@ func TestFlowGetTestReportsFlowTestResults(t *testing.T) {
 		t.Errorf("flow get test shows the category:\n%s", out)
 	}
 }
+
+// An org writes FlowTestResult rows after the queue items of a run finish,
+// so the run waits until two checks in a row count the same rows.
+func TestLogicRunTestWaitsForLateFlowTestResults(t *testing.T) {
+	org := loggedInFakeOrg(t)
+	serveTestRun(org)
+	apexQueries := org.handlers["/services/data/v67.0/tooling/query"]
+	row := func(id, name string) string {
+		return `{"Id":"` + id + `","ApexTestQueueItemId":"709000000000002AAA","Result":"Pass","TestStartDateTime":"2026-01-02T03:04:05.000+0000","TestEndDateTime":"2026-01-02T03:04:06.000+0000","FlowTest":{"DeveloperName":"` + name + `"},"FlowDefinition":{"DeveloperName":"Approve_Order","NamespacePrefix":null}}`
+	}
+	reads := 0
+	org.handlers["/services/data/v67.0/tooling/query"] = func(w http.ResponseWriter, r *http.Request) {
+		soql := r.URL.Query().Get("q")
+		switch {
+		case strings.Contains(soql, "FROM ApexTestQueueItem"):
+			io.WriteString(w, `{"done":true,"totalSize":1,"records":[{"Id":"709000000000002AAA","Status":"Completed","ApexClassId":null}]}`)
+		case strings.Contains(soql, "FROM FlowTestResult"):
+			// The second row appears on the second read.
+			reads++
+			if reads < 2 {
+				io.WriteString(w, `{"done":true,"totalSize":1,"records":[`+row("4Ti000000000001AAA", "Approves_Small_Orders")+`]}`)
+				return
+			}
+			io.WriteString(w, `{"done":true,"totalSize":2,"records":[`+row("4Ti000000000001AAA", "Approves_Small_Orders")+`,`+row("4Ti000000000002AAA", "Rejects_Large_Orders")+`]}`)
+		default:
+			apexQueries(w, r)
+		}
+	}
+	previous := testPollInterval
+	testPollInterval = time.Millisecond
+	defer func() { testPollInterval = previous }()
+
+	out, _, _ := run("logic", "run", "test", "-l", "RunLocalTests", "--test-category", "Flow", "-w", "2")
+	for _, want := range []string{"Approve_Order.Approves_Small_Orders", "Approve_Order.Rejects_Large_Orders", "Tests Ran            2 "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out)
+		}
+	}
+}
