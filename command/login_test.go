@@ -1076,6 +1076,16 @@ func TestScratchFeatureIds_AllFeaturesDefined(t *testing.T) {
 		"IndustriesMfgTargets":                   true,
 		"EnablePRM":                              true,
 		"LifeSciencesCloudForCustomerEngagement": true,
+		"CleanEnergyProgramManagement":           true,
+		"EAndUAgentforce":                        true,
+		"EAndUCoreSales":                         true,
+		"EAndUCoreSelfServicePortal":             true,
+		"EAndUCoreService":                       true,
+		"EAndUCoreTimeSheetService":              true,
+		"EAndUDataKits":                          true,
+		"EAndUDigitalSales":                      true,
+		"EAndUSelfServicePortal":                 true,
+		"EnergyAndUtilitiesCloud":                true,
 	}
 
 	if len(ScratchFeatureIds) != len(expectedFeatures) {
@@ -1657,5 +1667,70 @@ func TestSaveNewLoginApiVersion(t *testing.T) {
 				t.Errorf("active login = %s, want user@example.com", active)
 			}
 		})
+	}
+}
+
+func TestExpandProductsToFeatures_EnergyUtilitiesProduct(t *testing.T) {
+	result := expandProductsToFeatures([]ScratchProduct{EnergyUtilitiesProduct}, []ScratchFeature{}, map[string]string{})
+	expected := []string{
+		"BusinessRulesEngine",
+		"CleanEnergyProgramManagement",
+		"Communities",
+		"EAndUCoreSales",
+		"EAndUCoreService",
+		"EAndUCoreTimeSheetService",
+		"EAndUDigitalSales",
+		"EAndUSelfServicePortal",
+		"EnableSetPasswordInApi",
+		"EnergyAndUtilitiesCloud",
+		"IndustriesActionPlan",
+		"OmniStudioDesigner",
+		"OmniStudioRuntime",
+		"PersonAccounts",
+		"ProgramManagement",
+		"ServiceCloud",
+		"StateAndCountryPicklist",
+	}
+	if len(result) != len(expected) {
+		t.Fatalf("Expected %d features from energy and utilities product, got %d: %v", len(expected), len(result), result)
+	}
+	got := make(map[string]bool)
+	for _, f := range result {
+		got[f] = true
+	}
+	for _, want := range expected {
+		if !got[want] {
+			t.Errorf("Expected %s in energy and utilities product, missing", want)
+		}
+	}
+}
+
+func TestExpandProductsToSettings_EnergyUtilitiesProduct(t *testing.T) {
+	result := expandProductsToSettings([]ScratchProduct{EnergyUtilitiesProduct}, []ScratchSetting{})
+	expected := []string{
+		"enableS1DesktopEnabled",
+		"enableS1EncryptedStoragePref2",
+		"enableChatter",
+		"enableDisableParallelApexTesting",
+		"enableEnhancedNotes",
+		"networksEnabled",
+		"enableContextDefinitions",
+		"enableQuote",
+		"enableOrders",
+		"enableBenefitManagementPreference",
+		"enableBenefitAndGoalSharingPref",
+		"enableCarePlansPreference",
+	}
+	if len(result) != len(expected) {
+		t.Fatalf("Expected %d settings from energy and utilities product, got %d: %v", len(expected), len(result), result)
+	}
+	got := make(map[string]bool)
+	for _, s := range result {
+		got[s] = true
+	}
+	for _, want := range expected {
+		if !got[want] {
+			t.Errorf("Expected %s in energy and utilities product, missing", want)
+		}
 	}
 }

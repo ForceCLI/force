@@ -113,6 +113,16 @@ const (
 	IndustriesMfgTargets
 	EnablePRM
 	LifeSciencesCloudForCustomerEngagement
+	CleanEnergyProgramManagement
+	EAndUAgentforce
+	EAndUCoreSales
+	EAndUCoreSelfServicePortal
+	EAndUCoreService
+	EAndUCoreTimeSheetService
+	EAndUDataKits
+	EAndUDigitalSales
+	EAndUSelfServicePortal
+	EnergyAndUtilitiesCloud
 )
 
 var ScratchFeatureIds = map[ScratchFeature][]string{
@@ -212,6 +222,16 @@ var ScratchFeatureIds = map[ScratchFeature][]string{
 	IndustriesMfgTargets:                   {"IndustriesMfgTargets"},
 	LifeSciencesCloudForCustomerEngagement: {"LifeSciencesCloudForCustomerEngagement"},
 	EnablePRM:                              {"EnablePRM"},
+	CleanEnergyProgramManagement:           {"CleanEnergyProgramManagement"},
+	EAndUAgentforce:                        {"EAndUAgentforce"},
+	EAndUCoreSales:                         {"EAndUCoreSales"},
+	EAndUCoreSelfServicePortal:             {"EAndUCoreSelfServicePortal"},
+	EAndUCoreService:                       {"EAndUCoreService"},
+	EAndUCoreTimeSheetService:              {"EAndUCoreTimeSheetService"},
+	EAndUDataKits:                          {"EAndUDataKits"},
+	EAndUDigitalSales:                      {"EAndUDigitalSales"},
+	EAndUSelfServicePortal:                 {"EAndUSelfServicePortal"},
+	EnergyAndUtilitiesCloud:                {"EnergyAndUtilitiesCloud"},
 }
 
 type ScratchProduct enumflag.Flag
@@ -231,6 +251,7 @@ const (
 	NonprofitCloudProduct
 	ManufacturingCloudProduct
 	LifeSciencesProduct
+	EnergyUtilitiesProduct
 )
 
 var ScratchProductIds = map[ScratchProduct][]string{
@@ -248,6 +269,7 @@ var ScratchProductIds = map[ScratchProduct][]string{
 	NonprofitCloudProduct:     {"nonprofitcloud"},
 	ManufacturingCloudProduct: {"manufacturingcloud"},
 	LifeSciencesProduct:       {"lifesciences"},
+	EnergyUtilitiesProduct:    {"energyutilities"},
 }
 
 type ScratchEdition enumflag.Flag
@@ -662,6 +684,16 @@ Available Features:
   EnablePRM                           - Enables the partner relationship management permissions for the org
   InsightsPlatform                    - Enables Insights Platform
   LifeSciencesCloudForCustomerEngagement - Enables Life Sciences Cloud for Customer Engagement
+  CleanEnergyProgramManagement        - Enables Clean Energy Program Management (Energy and Utilities Cloud)
+  EAndUAgentforce                     - Enables the Energy and Utilities Agentforce features
+  EAndUCoreSales                      - Enables Energy and Utilities Core Sales
+  EAndUCoreSelfServicePortal          - Enables the Energy and Utilities Core Self Service Portal
+  EAndUCoreService                    - Enables Energy and Utilities Core Service (the core Energy and Utilities data model)
+  EAndUCoreTimeSheetService           - Enables Energy and Utilities Core Time Sheet Service (Field Service time sheets)
+  EAndUDataKits                       - Enables the Energy and Utilities Data Kits (Data 360)
+  EAndUDigitalSales                   - Enables Energy and Utilities Digital Sales
+  EAndUSelfServicePortal              - Enables the Energy and Utilities Self Service Portal for Digital Experience users
+  EnergyAndUtilitiesCloud             - Enables the Energy and Utilities Cloud features
   InvoiceManagement                   - Enables Invoice Management (Revenue Cloud)
   Knowledge                           - Enables Salesforce Knowledge
   LightningScheduler                  - Enables Lightning Scheduler
@@ -708,6 +740,7 @@ Available Products:
   communities      - Experience Cloud (enables Communities feature and networksEnabled setting)
   crmanalytics     - CRM Analytics (enables AnalyticsAdminPerms, WavePlatform, InsightsPlatform, EinsteinAnalyticsPlus, EinsteinBuilderFree, DevelopmentWave)
   educationcloud   - Education Cloud (enables EducationCloud, PersonAccounts, Communities, Knowledge, and many other Education Cloud features with a comprehensive set of industries/education settings)
+  energyutilities  - Energy and Utilities Cloud (enables EnergyAndUtilitiesCloud, EAndUCoreService, EAndUCoreSales, EAndUCoreTimeSheetService, EAndUDigitalSales, EAndUSelfServicePortal, CleanEnergyProgramManagement, ProgramManagement, PersonAccounts, Communities, ServiceCloud, Business Rules Engine, OmniStudio and Action Plans, with the quote, order, context definition and Benefit Management settings; EAndUCoreSelfServicePortal, EAndUDataKits and EAndUAgentforce are left out and can be added with --feature)
   fsc              - Financial Services Cloud (enables PersonAccounts, ContactsToMultipleAccounts, FinancialServicesUser, the insurance policy, claim and calculation features, Record Alerts, Service Process, Branch Management, Compliant Data Sharing, Business Rules Engine, Data Processing Engine, Document Checklist, Action Plans, Assessments, OmniStudio and the Industries sales and service excellence add-ons, with the Interaction Summary, Record Rollup and Assessment industries settings)
   healthcloud      - Health Cloud (enables HealthCloudAddOn, HealthCloudUser)
   knowledge        - Salesforce Knowledge (enables Knowledge feature and enableKnowledge, enableLightningKnowledge settings)
@@ -871,6 +904,7 @@ Examples:
   force login scratch --product nonprofitcloud
   force login scratch --product lifesciences
   force login scratch --product manufacturingcloud
+  force login scratch --product energyutilities
   force login scratch --product revenuecloud
   force login scratch --product work.com
   force login scratch --release preview
@@ -1046,6 +1080,25 @@ func expandProductsToFeatures(products []ScratchProduct, features []ScratchFeatu
 			LifeSciencesCloudForCustomerEngagement,
 			PersonAccounts,
 		},
+		EnergyUtilitiesProduct: {
+			BusinessRulesEngine,
+			CleanEnergyProgramManagement,
+			Communities,
+			EAndUCoreSales,
+			EAndUCoreService,
+			EAndUCoreTimeSheetService,
+			EAndUDigitalSales,
+			EAndUSelfServicePortal,
+			EnableSetPasswordInApi,
+			EnergyAndUtilitiesCloud,
+			IndustriesActionPlan,
+			OmniStudioDesigner,
+			OmniStudioRuntime,
+			PersonAccounts,
+			ProgramManagement,
+			ServiceCloud,
+			StateAndCountryPicklist,
+		},
 		ManufacturingCloudProduct: {
 			Communities,
 			DataProcessingEngine,
@@ -1189,6 +1242,20 @@ func expandProductsToSettings(products []ScratchProduct, settings []ScratchSetti
 			EnableAccountPlan,
 			EnableIndustriesAssessment,
 			EnableSurvey,
+		},
+		EnergyUtilitiesProduct: {
+			EnableS1DesktopEnabled,
+			EnableS1EncryptedStoragePref2,
+			EnableChatter,
+			EnableDisableParallelApexTesting,
+			EnableEnhancedNotes,
+			NetworksEnabled,
+			EnableContextDefinitions,
+			EnableQuote,
+			EnableOrders,
+			EnableBenefitManagementPreference,
+			EnableBenefitAndGoalSharingPref,
+			EnableCarePlansPreference,
 		},
 		ManufacturingCloudProduct: {
 			EnableS1DesktopEnabled,
