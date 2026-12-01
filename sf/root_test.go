@@ -131,6 +131,30 @@ func TestUnknownCommandNamesEveryWordBeforeTheFirstFlag(t *testing.T) {
 	}
 }
 
+// sf takes words after a command that accepts no arguments as part of the
+// command id, with or without subcommands, and names the first word in the
+// hint even when it is not a topic.
+func TestWordsAfterACommandWithoutArgumentsAreAnUnknownCommand(t *testing.T) {
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"plugins", "foo"}, " ›   Warning: plugins foo is not a sf command.\n ›   Error: Run sf help plugins for a list of available commands.\n"},
+		{[]string{"plugins", "code-analyzer", "config"}, " ›   Warning: plugins code-analyzer config is not a sf command.\n ›   Error: Run sf help plugins for a list of available commands.\n"},
+		{[]string{"plugins", "foo", "--json"}, " ›   Warning: plugins foo is not a sf command.\n ›   Error: Run sf help plugins for a list of available commands.\n"},
+		{[]string{"org", "list", "foo"}, " ›   Warning: org list foo is not a sf command.\n ›   Error: Run sf help org for a list of available commands.\n"},
+		{[]string{"org", "list", "auth", "foo"}, " ›   Warning: org list auth foo is not a sf command.\n ›   Error: Run sf help org for a list of available commands.\n"},
+		{[]string{"version", "foo"}, " ›   Warning: version foo is not a sf command.\n ›   Error: Run sf help version for a list of available commands.\n"},
+	}
+	for _, c := range cases {
+		var out, errOut bytes.Buffer
+		status := Run(c.args, &out, &errOut)
+		if status != 127 || errOut.String() != c.want || out.Len() != 0 {
+			t.Errorf("%v: status = %d, stdout = %q, stderr = %q, want %q", c.args, status, out.String(), errOut.String(), c.want)
+		}
+	}
+}
+
 func TestVersion(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if status := Run([]string{"version"}, &out, &errOut); status != 0 {

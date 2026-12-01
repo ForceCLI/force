@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -100,9 +101,14 @@ func Run(args []string, out, errOut io.Writer) int {
 	// sf reports a command line whose first word names no command or topic
 	// as an unknown command, naming every word before the first flag,
 	// before it looks at the flags.
+	// Words after a command that takes no arguments are part of the command
+	// id for sf, so "plugins foo" and "org list auth foo" are unknown
+	// commands too, whose hint names the first word.
 	if words := leadingWords(args); len(words) > 0 && words[0] != "help" {
-		if found, _, err := root.Find(words); err == nil && found == root {
+		if found, rest, err := root.Find(words); err == nil && found == root {
 			return writeError(out, errOut, nil, &unknownCommandError{id: strings.Join(words, " ")}, false)
+		} else if err == nil && len(rest) > 0 && takesNoArgs(found) {
+			return writeError(out, errOut, nil, &unknownCommandError{id: strings.Join(words, " "), topic: words[0]}, false)
 		}
 	}
 	args, flagDeprecations := rewriteLegacyFlags(root, args)
@@ -236,6 +242,11 @@ func NewRootCmd() *cobra.Command {
 		newVersionCmd(),
 	)
 	return root
+}
+
+// takesNoArgs reports whether cmd accepts no positional arguments.
+func takesNoArgs(cmd *cobra.Command) bool {
+	return cmd.Args != nil && reflect.ValueOf(cmd.Args).Pointer() == reflect.ValueOf(cobra.NoArgs).Pointer()
 }
 
 // newGroup returns a command that only holds subcommands, such as "org" or
