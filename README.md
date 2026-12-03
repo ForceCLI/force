@@ -19,7 +19,7 @@ force is a command-line interface to Salesforce. It logs in to orgs, queries and
 On macOS or Linux:
 
 ```
-brew install octoberswimmer/tap/force
+brew install forcecli
 ```
 
 ### Precompiled Binaries
