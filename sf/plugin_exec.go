@@ -213,7 +213,8 @@ var pluginOrgVariables = []string{
 // pluginEnvironment returns the environment of a plugin process: the
 // environment of this process, the protocol variables, and for a command
 // that uses an org, the org variables.  flags are the arguments after the
-// command id.
+// command id.  When they ask for help, no org is resolved and the org
+// variables are not set.
 func pluginEnvironment(match plugins.Match, flags []string) ([]string, error) {
 	replaced := map[string]bool{
 		sfplugin.EnvProtocol: true,
@@ -238,7 +239,7 @@ func pluginEnvironment(match plugins.Match, flags []string) ([]string, error) {
 		sfplugin.EnvVersion+"="+match.Record.Manifest.Version,
 	)
 	requirement := match.Command.OrgRequirement()
-	if requirement == sfplugin.OrgNone {
+	if requirement == sfplugin.OrgNone || asksForHelp(flags) {
 		return env, nil
 	}
 	// lib reports a session refresh on stderr.  sf prints nothing for it.
@@ -278,6 +279,20 @@ func pluginEnvironment(match plugins.Match, flags []string) ([]string, error) {
 		sfplugin.EnvUsername+"="+org.Username,
 		sfplugin.EnvOrgID+"="+org.Fields.String("orgId"),
 	), nil
+}
+
+// asksForHelp reports whether args hold "--help" or "-h" before "--".  A
+// plugin prints its help without an org, so none is resolved for it.
+func asksForHelp(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if arg == "--help" || arg == "-h" {
+			return true
+		}
+	}
+	return false
 }
 
 // flagValue returns the value of the first flag in args that has one of

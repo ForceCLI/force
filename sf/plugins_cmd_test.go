@@ -299,6 +299,24 @@ func TestPluginCommandThatRequiresAnOrg(t *testing.T) {
 		t.Errorf("optional without an org: status %d, stdout %s", status, out)
 	}
 
+	// Help needs no org: none is resolved, also when the named org does
+	// not exist.
+	for _, args := range [][]string{
+		{"needs", "org", "--help"},
+		{"needs", "org", "-h"},
+		{"help", "needs", "org"},
+		{"needs", "org", "--target-org", "nosuch", "--help"},
+	} {
+		out, errOut, status := run(args...)
+		if status != 0 || !strings.Contains(out, "args: needs org") || !strings.Contains(out, "instance: \n") || !strings.Contains(out, "token: \n") {
+			t.Errorf("%v: status %d, stdout %s, stderr %s", args, status, out, errOut)
+		}
+	}
+	// "--help" after "--" is an argument, not a request for help.
+	if _, errOut, status := run("needs", "org", "--", "--help"); status != 1 || !strings.Contains(errOut, "NoDefaultEnvError") {
+		t.Errorf("--help after --: status %d, stderr %s", status, errOut)
+	}
+
 	for _, args := range [][]string{
 		{"needs", "org", "--target-org", "myorg", "--api-version", "66.0"},
 		{"needs", "org", "--target-org=myorg", "--api-version=66.0"},

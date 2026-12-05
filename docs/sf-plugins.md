@@ -171,6 +171,8 @@ The API version is the value of `--api-version` on the command line, then the `o
 - `optional`: when no org is named and none is configured, the plugin starts without the org variables. An org named on the command line must be usable.
 - `none`: the org variables are never set, and values of these variables in the environment of the `sf` process are removed.
 
+When the command line holds `--help` or `-h` before a `--`, or the command is run as `sf help <command>`, no org is resolved and the org variables are not set, whatever the requirement: a plugin prints its help without an org.
+
 The refresh token, client ID and client secret are not passed. A plugin whose token expires while it runs reports the failure and exits. The flags stay on the command line, so a plugin that declares an org requirement accepts `--target-org`, `-o` and `--api-version` and can ignore their values. `sfplugin.OrgFromEnv` reads the variables.
 
 ### A Plugin In Go
