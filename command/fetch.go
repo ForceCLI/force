@@ -3,6 +3,7 @@ package command
 import (
 	"archive/zip"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -36,6 +37,11 @@ Export specified artifact(s) to a local directory. Use "package" type to retriev
 Child components, such as a CustomField, are merged into an existing parent
 file, such as objects/Opportunity.object, unless the parent component itself
 is fetched.
+
+When the directory the metadata is written to already holds source (sfdx)
+format files, the retrieved metadata is written in source format: a fetched
+CustomField Case.Status__c becomes objects/Case/fields/Status__c.field-meta.xml,
+and no package.xml is written.
 
 Paths to local files or directories can be passed instead of -t. The
 retrieved metadata is written back in the format of those paths, so a source
@@ -169,7 +175,29 @@ func runFetch() {
 
 func runFetchQuery(query ForceMetadataQuery) {
 	root := fetchRoot()
-	fetchQueryTo(root, query, MergingEntryDiskWriter(root, query), "Is the metadata type correct?")
+	write, err := fetchWriter(root, query)
+	if err != nil {
+		ErrorAndExit(err.Error())
+	}
+	fetchQueryTo(root, query, write, "Is the metadata type correct?")
+}
+
+// fetchWriter returns the writer for metadata retrieved into root. A
+// directory that holds source (sfdx) format files, as force import reads
+// them, gets source format files. Any other directory, including one that
+// does not exist yet, gets metadata format files.
+func fetchWriter(root string, query ForceMetadataQuery) (RetrieveEntryHandler, error) {
+	sourceFormat, err := HasSourceFormatFiles(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return MergingEntryDiskWriter(root, query), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("could not read %s: %w", root, err)
+	}
+	if sourceFormat {
+		return SourceFormatEntryWriter(root, query), nil
+	}
+	return MergingEntryDiskWriter(root, query), nil
 }
 
 func fetchQueryTo(root string, query ForceMetadataQuery, write RetrieveEntryHandler, hint string) {

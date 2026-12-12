@@ -11,6 +11,11 @@ Child components, such as a CustomField, are merged into an existing parent
 file, such as objects/Opportunity.object, unless the parent component itself
 is fetched.
 
+When the directory the metadata is written to already holds source (sfdx)
+format files, the retrieved metadata is written in source format: a fetched
+CustomField Case.Status__c becomes objects/Case/fields/Status__c.field-meta.xml,
+and no package.xml is written.
+
 Paths to local files or directories can be passed instead of -t. The
 retrieved metadata is written back in the format of those paths, so a source
 (sfdx) format path updates the source format files.

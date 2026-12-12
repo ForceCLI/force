@@ -198,3 +198,110 @@ func TestNotFoundMessage(t *testing.T) {
 		})
 	}
 }
+
+const retrievedCaseField = `<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fields>
+        <fullName>Last_Result__c</fullName>
+        <externalId>false</externalId>
+        <label>Last Result</label>
+        <required>false</required>
+        <type>Text</type>
+        <length>255</length>
+        <unique>false</unique>
+    </fields>
+</CustomObject>
+`
+
+func caseFieldQuery() ForceMetadataQuery {
+	return ForceMetadataQuery{{Name: []string{"CustomField"}, Members: []string{"Case.Last_Result__c"}}}
+}
+
+func writeFetchTestFile(t *testing.T, root, name, content string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A field fetched by type into a source format directory is written as the
+// field's own file, without a metadata format object file or a package.xml.
+func TestFetchWriter_WritesSourceFormatIntoSourceFormatDirectory(t *testing.T) {
+	root := t.TempDir()
+	writeFetchTestFile(t, root, "objects/Case/Case.object-meta.xml", "existing object file")
+	writeFetchTestFile(t, root, "objects/Case/fields/Status__c.field-meta.xml", "existing field file")
+	write, err := fetchWriter(root, caseFieldQuery())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpacker := newFetchUnpacker(root, write)
+	if err := unpacker.handle("objects/Case.object", strings.NewReader(retrievedCaseField)); err != nil {
+		t.Fatal(err)
+	}
+	if err := unpacker.handle("package.xml", strings.NewReader("<Package/>")); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(root, "objects", "Case", "fields", "Last_Result__c.field-meta.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "<CustomField") || !strings.Contains(string(data), "<fullName>Last_Result__c</fullName>") {
+		t.Errorf("field file =\n%s", data)
+	}
+	for _, name := range []string{"objects/Case.object", "package.xml"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(name))); !os.IsNotExist(err) {
+			t.Errorf("%s should not be written", name)
+		}
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, "objects", "Case", "Case.object-meta.xml")); string(data) != "existing object file" {
+		t.Errorf("object file was replaced: %q", data)
+	}
+}
+
+// A field fetched into a metadata format directory is merged into the
+// object's file.
+func TestFetchWriter_MergesIntoMetadataFormatDirectory(t *testing.T) {
+	root := t.TempDir()
+	writeFetchTestFile(t, root, "objects/Case.object", `<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <enableFeeds>true</enableFeeds>
+</CustomObject>
+`)
+	write, err := fetchWriter(root, caseFieldQuery())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := write("objects/Case.object", strings.NewReader(retrievedCaseField)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "objects", "Case.object"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "<enableFeeds>true</enableFeeds>") || !strings.Contains(string(data), "<fullName>Last_Result__c</fullName>") {
+		t.Errorf("object file =\n%s", data)
+	}
+	if _, err := os.Stat(filepath.Join(root, "objects", "Case")); !os.IsNotExist(err) {
+		t.Error("source format directory should not be written")
+	}
+}
+
+// A directory that does not exist yet gets metadata format files.
+func TestFetchWriter_WritesMetadataFormatIntoNewDirectory(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "new")
+	write, err := fetchWriter(root, caseFieldQuery())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := write("objects/Case.object", strings.NewReader(retrievedCaseField)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "objects", "Case.object")); err != nil {
+		t.Error(err)
+	}
+}
