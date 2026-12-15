@@ -222,6 +222,20 @@ force pubsub subscribe /event/My_Event__e --earliest
 force pubsub publish /event/My_Event__e '{My_Field__c: "My Value"}'
 ```
 
+`force cometd subscribe` streams the same channels through the Streaming API
+(CometD) instead of the Pub/Sub API, and also PushTopic (`/topic/`) and generic
+(`/u/`) channels. It prints each event's payload as one line of JSON and resumes
+after the last event received if the server drops the connection. Salesforce
+does not accept published events over CometD.
+
+```
+force cometd subscribe /event/My_Event__e | jq .
+force cometd subscribe /event/My_Event__e --earliest         # every retained event, then new ones
+force cometd subscribe /event/My_Event__e --replayid 1234    # events after replay id 1234
+force cometd subscribe /event/My_Event__e --data             # with the schema id, replay id, and EventUuid
+force cometd subscribe /topic/My_Push_Topic
+```
+
 ### REST API
 
 Paths are relative to `/services/data/vXX.0` unless `-A` is given.
