@@ -1,7 +1,7 @@
 git.sr.ht/~jackmordaunt/go-toast v1.1.2 h1:/yrfI55LRt1M7H1vkaw+NaH1+L1CDxrqDltwm5euVuE=
 git.sr.ht/~jackmordaunt/go-toast v1.1.2/go.mod h1:jA4OqHKTQ4AFBdwrSnwnskUIIS3HYzlJSgdzCKqfavo=
-github.com/ForceCLI/force-md v0.75.0 h1:zC1CoS4HowDtpQV33Wo2H/MKnQNz8TEZFRAjpa9gq0w=
-github.com/ForceCLI/force-md v0.75.0/go.mod h1:LWl4kxDDILnj9vqQ/Me5ppHwY37f9jtcHnDAgPiI+kg=
+github.com/ForceCLI/force-md v0.80.0 h1:R9XuVj2Ydc5K22szg/H6RGq2HZecU/oOVWXUorM+As0=
+github.com/ForceCLI/force-md v0.80.0/go.mod h1:mW1x7ns+QYcVO2+bTsJLeJYS2Kijd3u40EIeXavgGtY=
 github.com/ForceCLI/inflect v0.0.0-20130829110746-cc00b5ad7a6a h1:mMd54YgLoeupNpbph3KdwvF58O0lZ72RQaJ2cFPOFDE=
 github.com/ForceCLI/inflect v0.0.0-20130829110746-cc00b5ad7a6a/go.mod h1:DGKmCfb9oo5BivGO+szHk2ZvlqPDTlW4AYVpRBIVbms=
 github.com/antlr4-go/antlr/v4 v4.13.1 h1:SqQKkuVZ+zWkMMNkjy5FZe5mr5WURWnlpmOuzYWrPrQ=
@@ -136,8 +136,8 @@ github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 h1:zYyBkD/k9seD2A7fsi6
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646/go.mod h1:jpp1/29i3P1S/RLdc7JQKbRpFeM1dOBd8T9ki5s+AY8=
 github.com/obeattie/ohmyglob v0.0.0-20150811221449-290764208a0d h1:SIsYJszBZOjUGo91Z3x3LufvYRZ2CwB+F4EKK5b53iw=
 github.com/obeattie/ohmyglob v0.0.0-20150811221449-290764208a0d/go.mod h1:hFInPnl2+HgL1AruAAgDGZa0EQBpTLIMU0PObAVi1ow=
-github.com/octoberswimmer/sformula v0.18.0 h1:opUqpwNAAHH62eFl9WABBBn3fyCnVPST17XQOPXu++8=
-github.com/octoberswimmer/sformula v0.18.0/go.mod h1:jj/jQdckA8mXgz9vOT8B1vfF5Jf9MrPuSQVAjLUr8Yo=
+github.com/octoberswimmer/sformula v0.23.0 h1:YdCgi3DlfPrSbxfF0alJS8JzJKmcUX+pJ7AWeWqAWm8=
+github.com/octoberswimmer/sformula v0.23.0/go.mod h1:jj/jQdckA8mXgz9vOT8B1vfF5Jf9MrPuSQVAjLUr8Yo=
 github.com/olekukonko/tablewriter v0.0.5 h1:P2Ga83D34wi1o9J6Wh1mRuqd4mF/x/lgBS7N7AbDhec=
 github.com/olekukonko/tablewriter v0.0.5/go.mod h1:hPp6KlRPjbx+hW8ykQs1w3UBbZlj6HuIJcUGPhkA7kY=
 github.com/onsi/ginkgo v1.6.0/go.mod h1:lLunBs/Ym6LB5Z9jYTR76FiuTmxDTDusOGeTQH+WWjE=

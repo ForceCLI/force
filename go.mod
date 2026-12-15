@@ -3,7 +3,7 @@ module github.com/ForceCLI/force
 go 1.26.0
 
 require (
-	github.com/ForceCLI/force-md v0.75.0
+	github.com/ForceCLI/force-md v0.80.0
 	github.com/ForceCLI/inflect v0.0.0-20130829110746-cc00b5ad7a6a
 	github.com/bgentry/speakeasy v0.1.0
 	github.com/bmizerany/assert v0.0.0-20160611221934-b7ed37b82869
@@ -74,7 +74,7 @@ require (
 	github.com/muesli/termenv v0.15.2 // indirect
 	github.com/nbio/xml v0.0.0-20260302224236-9f64bb3b5a9e // indirect
 	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 // indirect
-	github.com/octoberswimmer/sformula v0.18.0 // indirect
+	github.com/octoberswimmer/sformula v0.23.0 // indirect
 	github.com/rivo/uniseg v0.4.4 // indirect
 	github.com/russross/blackfriday/v2 v2.1.0 // indirect
 	github.com/sergeymakinen/go-bmp v1.0.0 // indirect

@@ -501,6 +501,25 @@ var _ = Describe("Packagebuilder", func() {
 			Expect(pb.Metadata["CustomField"].Members).To(ConsistOf("Widget__c.Score__c"))
 		})
 
+		It("composes an object whose formula field uses the ^ operator", func() {
+			mustWrite(tempDir+"/src/objects/Widget__c/fields/Power__c.field-meta.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Power__c</fullName>
+    <formula>Score__c^Score__c</formula>
+    <label>Power</label>
+    <precision>18</precision>
+    <scale>0</scale>
+    <type>Number</type>
+</CustomField>
+`)
+			err := pb.AddDirectory(tempDir + "/src/objects/Widget__c")
+			Expect(err).ToNot(HaveOccurred())
+			object := string(pb.Files["objects/Widget__c.object"])
+			Expect(object).To(ContainSubstring("<fullName>Power__c</fullName>"))
+			Expect(object).To(MatchRegexp(`<formula>Score__c\s*\^\s*Score__c</formula>`))
+			Expect(pb.Metadata["CustomField"].Members).To(ConsistOf("Widget__c.Score__c", "Widget__c.Power__c"))
+		})
+
 		It("gives the same result when the files are added one at a time", func() {
 			Expect(pb.AddFile(tempDir + "/src/objects/Widget__c/fields/Score__c.field-meta.xml")).To(Succeed())
 			Expect(pb.AddFile(tempDir + "/src/objects/Widget__c/Widget__c.object-meta.xml")).To(Succeed())
