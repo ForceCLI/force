@@ -115,6 +115,7 @@ var metapaths = []metapath{
 	{path: "layouts", name: "Layout", extension: ".layout"},
 	{path: "LeadConvertSettings", name: "LeadConvertSettings", extension: ".LeadConvertSetting"},
 	{path: "letterhead", name: "Letterhead", extension: ".letter"},
+	{path: "lightningOutApps", name: "LightningOutApp", extension: ".lightningOutApp"},
 	{path: "lwc", name: "LightningComponentBundle", hasFolder: true, onlyFolder: true},
 	{path: "matchingRules", name: "MatchingRules", extension: ".matchingRule"},
 	{path: "matchingRules", name: "MatchingRule", extension: ".matchingRule"},

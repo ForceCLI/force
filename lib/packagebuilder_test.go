@@ -737,6 +737,19 @@ var _ = Describe("Packagebuilder", func() {
 			)
 		})
 
+		Describe("Lightning Out metadata", func() {
+			DescribeTable("should identify each type from its directory",
+				func(path, expectedType, expectedName string) {
+					metadataType, metadataName, err := pb.GetMetaForAbsolutePath(path)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(metadataType).To(Equal(expectedType))
+					Expect(metadataName).To(Equal(expectedName))
+				},
+				Entry("Lightning Out 2.0 app", "/path/to/src/lightningOutApps/Account_Explorer.lightningOutApp", "LightningOutApp", "Account_Explorer"),
+				Entry("CORS allowed origin", "/path/to/src/corsWhitelistOrigins/Consumer_Site.corsWhitelistOrigin", "CorsWhitelistOrigin", "Consumer_Site"),
+			)
+		})
+
 		Describe("adding a folder of lightning web components", func() {
 
 			It("should handle LWC component directories", func() {
