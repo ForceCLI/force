@@ -710,15 +710,15 @@ func deployJobSource(entry *orderedMap) *sourceSet {
 	if err != nil {
 		return nil
 	}
-	set := newSourceSet()
-	set.ignore = loadForceIgnore(project.Root)
-	if entry == nil {
-		for _, dir := range project.packageDirs() {
-			if set.addPath(dir) != nil {
-				return nil
-			}
+	collect := func(add func(set *sourceSet) error) *sourceSet {
+		set, err := newCollectedSourceSet(loadForceIgnore(project.Root), add)
+		if err != nil {
+			return nil
 		}
 		return set
+	}
+	if entry == nil {
+		return collect(func(set *sourceSet) error { return set.addPaths(project.packageDirs()) })
 	}
 	if entry.values["isMdapi"] == true {
 		return nil
@@ -731,10 +731,7 @@ func deployJobSource(entry *orderedMap) *sourceSet {
 	if err != nil {
 		return nil
 	}
-	if err := set.addMetadata(project, manifest.metadataNames()); err != nil {
-		return nil
-	}
-	return set
+	return collect(func(set *sourceSet) error { return set.addMetadata(project, manifest.metadataNames()) })
 }
 
 // deployJobID returns the deployment a command acts on, from --job-id or,
@@ -974,16 +971,15 @@ func newProjectDeployStartCmd(validate bool) *cobra.Command {
 						result.Set("files", []interface{}{})
 						return emit(cmd, result, func(w io.Writer) { fmt.Fprintln(w, "No changes to deploy") })
 					}
-					source = newSourceSet()
-					source.ignore = loadForceIgnore(project.Root)
 					var names []string
 					for _, component := range changes.deploy {
 						names = append(names, component.metadataName())
 					}
-					if len(names) > 0 {
-						if err := source.addMetadata(project, names); err != nil {
-							return err
-						}
+					source, err = newCollectedSourceSet(loadForceIgnore(project.Root), func(set *sourceSet) error {
+						return set.addMetadata(project, names)
+					})
+					if err != nil {
+						return err
 					}
 					if len(changes.remove) > 0 {
 						source.deletedPaths = map[string][]string{}
@@ -1776,11 +1772,9 @@ func newProjectRetrieveStartCmd() *cobra.Command {
 			}
 			if len(sourceDirs) > 0 {
 				// Retrieve the components that exist in the directories.
-				set := newSourceSet()
-				for _, dir := range sourceDirs {
-					if err := set.addPath(dir); err != nil {
-						return err
-					}
+				set, err := newCollectedSourceSet(nil, func(set *sourceSet) error { return set.addPaths(sourceDirs) })
+				if err != nil {
+					return err
 				}
 				names := make([]string, 0, len(set.types))
 				for name := range set.types {

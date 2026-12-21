@@ -107,17 +107,15 @@ func deleteTargets(cmd *cobra.Command, project *sfProject) ([]*deleteTarget, err
 	}
 	ignore := loadForceIgnore(project.Root)
 	for _, path := range splitList(cmd, "source-dir") {
-		set := newSourceSet()
-		set.ignore = ignore
-		if err := set.addPath(path); err != nil {
+		set, err := newCollectedSourceSet(ignore, func(set *sourceSet) error { return set.addPath(path) })
+		if err != nil {
 			return nil, err
 		}
 		addSet(set)
 	}
 	for _, name := range splitList(cmd, "metadata") {
-		set := newSourceSet()
-		set.ignore = ignore
-		if err := set.addMetadata(project, []string{name}); err != nil {
+		set, err := newCollectedSourceSet(ignore, func(set *sourceSet) error { return set.addMetadata(project, []string{name}) })
+		if err != nil {
 			if metadataType, member, hasMember := strings.Cut(name, ":"); hasMember && member != "*" {
 				add(metadataType, strings.TrimSpace(member))
 			}

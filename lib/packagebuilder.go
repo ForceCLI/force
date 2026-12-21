@@ -181,7 +181,7 @@ type PackageBuilder struct {
 	// components added so far. Source format splits an object into a file per
 	// component; metadata format needs them composed into one file.
 	sourceComponents *repo.Repo
-	// deferComposing is set while AddDirectory adds files. Composing an
+	// deferComposing is set while several files are added. Composing an
 	// object formats all of its formulas, so an object is composed once, after
 	// all of its components are added, rather than after each of them.
 	deferComposing bool
@@ -195,6 +195,27 @@ type PackageBuilder struct {
 	// subdirectory of its type's directory to the path it was added from,
 	// both relative to Root and slash-separated.
 	nestedPaths map[string]string
+	// Added counts the components added, including any that were already in
+	// the package, so a caller can tell whether a path or name held any.
+	Added int
+	// itemPaths holds the paths of the components in a type's directory by
+	// lower case name, keyed by directory.
+	itemPaths map[string]map[string]string
+}
+
+// ObjectChildTypes maps a directory of a custom object in source format to
+// the metadata type of the files in it.
+var ObjectChildTypes = map[string]string{
+	"businessProcesses": "BusinessProcess",
+	"compactLayouts":    "CompactLayout",
+	"fields":            "CustomField",
+	"fieldSets":         "FieldSet",
+	"indexes":           "Index",
+	"listViews":         "ListView",
+	"recordTypes":       "RecordType",
+	"sharingReasons":    "SharingReason",
+	"validationRules":   "ValidationRule",
+	"webLinks":          "WebLink",
 }
 
 // decomposedParent is an object or object translation that source format
@@ -414,7 +435,7 @@ func HasSourceFormatFiles(root string) (bool, error) {
 
 // addDecomposedComponent adds one component of a source-format object or
 // object translation and rewrites the parent's composed metadata-format file,
-// or leaves that to AddDirectory when it is adding the component.
+// or leaves that to Compose while composing is deferred.
 // parts is the component's path relative to the root: the parent's own file
 // (objects/Account/Account.object-meta.xml) or a child component
 // (objects/Account/fields/Name__c.field-meta.xml).
@@ -569,6 +590,9 @@ func metapathForDirectory(directory string) (metapath, bool) {
 }
 
 func (pb *PackageBuilder) AddMetadataType(metadataType string) error {
+	if directory, ok := objectChildDirectory(metadataType); ok {
+		return pb.addObjectChildren(directory, "", "")
+	}
 	metaFolder, err := pb.MetadataDir(metadataType)
 	if err != nil {
 		return fmt.Errorf("Could not get metadata directry: %w", err)
@@ -577,15 +601,80 @@ func (pb *PackageBuilder) AddMetadataType(metadataType string) error {
 }
 
 func (pb *PackageBuilder) AddMetadataItem(metadataType string, name string) error {
+	if directory, ok := objectChildDirectory(metadataType); ok {
+		object, child, ok := strings.Cut(name, ".")
+		if !ok || object == "" || child == "" {
+			return fmt.Errorf("Could not find %s of type %s: the name must include the object, such as Account.%s", name, metadataType, name)
+		}
+		return pb.addObjectChildren(directory, object, child)
+	}
 	metaFolder, err := pb.MetadataDir(metadataType)
 	if err != nil {
 		return fmt.Errorf("Could not get metadata directry: %w", err)
 	}
-	if filePath, err := findMetadataPath(metaFolder, name); err != nil {
+	if filePath, err := pb.findMetadataPath(metaFolder, name); err != nil {
 		return fmt.Errorf("Could not find path for %s of type %s: %w", name, metadataType, err)
 	} else {
 		return pb.Add(filePath)
 	}
+}
+
+// objectChildDirectory returns the directory of a source-format object that
+// holds the components of a type, such as fields for CustomField.
+func objectChildDirectory(metadataType string) (string, bool) {
+	for directory, childType := range ObjectChildTypes {
+		if strings.EqualFold(childType, metadataType) {
+			return directory, true
+		}
+	}
+	return "", false
+}
+
+// addObjectChildren adds the source-format files in directory, such as fields,
+// of the object named object, or of every object when object is empty. It adds
+// only the component named child unless child is empty.
+func (pb *PackageBuilder) addObjectChildren(directory string, object string, child string) error {
+	objectsDir, err := pb.MetadataDir("CustomObject")
+	if err != nil {
+		return err
+	}
+	objectEntries, err := os.ReadDir(objectsDir)
+	if err != nil {
+		return err
+	}
+	var paths []string
+	for _, objectEntry := range objectEntries {
+		if object != "" && !strings.EqualFold(objectEntry.Name(), object) {
+			continue
+		}
+		childDir := filepath.Join(objectsDir, objectEntry.Name(), directory)
+		// An object without components of this type has no such directory.
+		childEntries, err := os.ReadDir(childDir)
+		if err != nil {
+			continue
+		}
+		for _, childEntry := range childEntries {
+			name, isMeta := strings.CutSuffix(childEntry.Name(), "-meta.xml")
+			if !isMeta || strings.HasPrefix(name, ".") {
+				continue
+			}
+			if child != "" && !strings.EqualFold(strings.TrimSuffix(name, filepath.Ext(name)), child) {
+				continue
+			}
+			paths = append(paths, filepath.Join(childDir, childEntry.Name()))
+		}
+	}
+	if child != "" && len(paths) == 0 {
+		return fmt.Errorf("Failed to find %s.%s in %s", object, child, objectsDir)
+	}
+	return pb.composeAfter(func() error {
+		for _, path := range paths {
+			if err := pb.AddFile(path); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (pb *PackageBuilder) Add(path string) error {
@@ -602,13 +691,36 @@ func (pb *PackageBuilder) Add(path string) error {
 
 // AddDirectory Recursively add files contained in provided directory
 func (pb *PackageBuilder) AddDirectory(fpath string) error {
-	pb.deferComposing = true
-	err := pb.addDirectory(fpath)
-	pb.deferComposing = false
-	if composeErr := pb.composeParents(); err == nil {
+	return pb.composeAfter(func() error { return pb.addDirectory(fpath) })
+}
+
+// composeAfter calls add, and then composes the objects and object
+// translations that it added components of, unless a caller has deferred that
+// until its own additions are done.
+func (pb *PackageBuilder) composeAfter(add func() error) error {
+	if pb.deferComposing {
+		return add()
+	}
+	pb.DeferComposing()
+	err := add()
+	if composeErr := pb.Compose(); err == nil {
 		err = composeErr
 	}
 	return err
+}
+
+// DeferComposing leaves the objects and object translations that components
+// are added to out of Files until Compose is called. Without it, each call that
+// adds a component of an object composes the object again.
+func (pb *PackageBuilder) DeferComposing() {
+	pb.deferComposing = true
+}
+
+// Compose writes the objects and object translations left out of Files since
+// DeferComposing was called.
+func (pb *PackageBuilder) Compose() error {
+	pb.deferComposing = false
+	return pb.composeParents()
 }
 
 func (pb *PackageBuilder) addDirectory(fpath string) error {
@@ -813,6 +925,7 @@ func (pb *PackageBuilder) contains(members []string, name string) bool {
 
 // Adds a metadata name to the pending package
 func (pb *PackageBuilder) AddMetaToPackage(metaName string, name string) {
+	pb.Added++
 	mt := pb.Metadata[metaName]
 	if mt.Name == "" {
 		mt.Name = metaName
@@ -970,39 +1083,75 @@ func (pb *PackageBuilder) MetadataDir(metadataType string) (path string, err err
 	return "", fmt.Errorf("Unknown metadata type: %s", metadataType)
 }
 
-// Get the path to a metadata file from the source folder and metadata name
-func findMetadataPath(folder string, metadataName string) (string, error) {
+// findMetadataPath returns the path of the component named metadataName in a
+// type's directory, ignoring case.
+func (pb *PackageBuilder) findMetadataPath(folder string, metadataName string) (string, error) {
+	paths, ok := pb.itemPaths[folder]
+	if !ok {
+		var err error
+		paths, err = pb.indexMetadataPaths(folder)
+		if err != nil {
+			return "", err
+		}
+		if pb.itemPaths == nil {
+			pb.itemPaths = make(map[string]map[string]string)
+		}
+		pb.itemPaths[folder] = paths
+	}
+	if path, ok := paths[strings.ToLower(filepath.FromSlash(metadataName))]; ok {
+		return path, nil
+	}
+	return "", fmt.Errorf("Failed to find %s in %s", metadataName, folder)
+}
+
+// indexMetadataPaths returns the paths in a type's directory by lower case
+// component name. A path is indexed by its location without its extension
+// (classes/Foo.cls as Foo). A file is also indexed by the name the Metadata API
+// gives its component, which leaves out the -meta.xml suffix of source format
+// (layouts/Foo.layout-meta.xml as Foo) and the subdirectories of a type that
+// has no folders (classes/service/Foo.cls as Foo).
+func (pb *PackageBuilder) indexMetadataPaths(folder string) (map[string]string, error) {
 	info, err := os.Stat(folder)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("Invalid directory %s", folder)
+		return nil, fmt.Errorf("Invalid directory %s", folder)
 	}
-	filePath := ""
+	byLocation := make(map[string]string)
+	byName := make(map[string]string)
 	err = filepath.Walk(folder, func(path string, f os.FileInfo, err error) error {
-		ext := filepath.Ext(f.Name())
 		if err != nil {
 			Log.Info("Error looking for metadata: " + err.Error())
 			return nil
 		}
-		rel, err := filepath.Rel(folder, path)
+		location, err := filepath.Rel(folder, path)
 		if err != nil {
 			return err
 		}
-		if strings.ToLower(strings.TrimSuffix(rel, ext)) == strings.ToLower(metadataName) {
-			filePath = path
+		byLocation[strings.ToLower(strings.TrimSuffix(location, filepath.Ext(location)))] = path
+		if f.IsDir() {
+			return nil
+		}
+		typeDirectory := filepath.Base(folder)
+		name := metadataFormatPath(filepath.Join(typeDirectory, strings.TrimSuffix(location, "-meta.xml")))
+		name = strings.TrimPrefix(name, typeDirectory+string(os.PathSeparator))
+		name = strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name)))
+		if _, ok := byName[name]; !ok {
+			byName[name] = path
 		}
 		return nil
 	})
 	if err != nil {
 		Log.Info("Error looking for metadata: " + err.Error())
-		return "", err
+		return nil, err
 	}
-	if filePath == "" {
-		return "", fmt.Errorf("Failed to find %s in %s", metadataName, folder)
+	for name, path := range byName {
+		if _, ok := byLocation[name]; !ok {
+			byLocation[name] = path
+		}
 	}
-	return filePath, nil
+	return byLocation, nil
 }
 
 var lwcJsTestFile = regexp.MustCompile(".*\\.test\\.js$")

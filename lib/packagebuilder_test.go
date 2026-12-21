@@ -544,6 +544,36 @@ var _ = Describe("Packagebuilder", func() {
 			Expect(object).To(ContainSubstring("<fullName>Score__c</fullName>"))
 		})
 
+		It("composes an object once when adding several of its components by name", func() {
+			mustWrite(tempDir+"/src/objects/Widget__c/fields/Broken__c.field-meta.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Broken__c</fullName>
+    <formula>Name ~</formula>
+    <label>Broken</label>
+    <type>Text</type>
+</CustomField>
+`)
+			var warnings bytes.Buffer
+			logrus.SetOutput(&warnings)
+			defer logrus.SetOutput(os.Stderr)
+
+			pb.DeferComposing()
+			Expect(pb.AddMetadataItem("CustomField", "Widget__c.Broken__c")).To(Succeed())
+			Expect(pb.AddMetadataItem("CustomField", "Widget__c.Score__c")).To(Succeed())
+			Expect(pb.Files).To(BeEmpty())
+			Expect(pb.Compose()).To(Succeed())
+			Expect(strings.Count(warnings.String(), "error formatting Broken__c")).To(Equal(1))
+			object := string(pb.Files["objects/Widget__c.object"])
+			Expect(object).To(ContainSubstring("<fullName>Broken__c</fullName>"))
+			Expect(object).To(ContainSubstring("<fullName>Score__c</fullName>"))
+		})
+
+		It("requires the object in the name of a field", func() {
+			Expect(pb.AddMetadataItem("CustomField", "Score__c")).To(MatchError(ContainSubstring("the name must include the object")))
+			Expect(pb.AddMetadataItem("CustomField", "Widget__c.Missing__c")).To(MatchError(ContainSubstring("Failed to find Widget__c.Missing__c")))
+			Expect(pb.Added).To(Equal(0))
+		})
+
 		It("adds a file to an object composed from a directory", func() {
 			Expect(pb.AddDirectory(tempDir + "/src/objects/Widget__c/fields")).To(Succeed())
 			Expect(string(pb.Files["objects/Widget__c.object"])).ToNot(ContainSubstring("<label>Widget</label>"))

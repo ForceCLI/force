@@ -286,6 +286,7 @@ force push -f src/classes/MyClass.cls -f src/pages/MyPage.page
 force push -f force-app/main/default/objects/Account
 force push -t ApexClass                        # all local Apex classes
 force push -t StaticResource -n Logo
+force push -t CustomField -n Account.Status__c   # one field of a source format object
 force push -c --test MyClassTest -f src/classes/MyClass.cls   # validate only, running a test
 force push -l RunLocalTests -f src/classes
 git diff HEAD^ --name-only --diff-filter=ACM | force push -f -   # files listed on stdin

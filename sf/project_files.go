@@ -137,6 +137,8 @@ type sourceSet struct {
 	// noFiles marks a set that stands for a deployment whose local files
 	// are not known: sf then lists no files for it.
 	noFiles bool
+	// builders collect the components of each root while the set is made.
+	builders []*rootBuilder
 }
 
 func newSourceSet() *sourceSet {
@@ -170,33 +172,83 @@ func containsString(values []string, value string) bool {
 	return false
 }
 
-// buildFromRoot runs build with a package builder rooted at root.  When
-// .forceignore leaves out files under root, the builder reads a copy of
-// root without those files; path is translated to the copy.
-func (s *sourceSet) buildFromRoot(root string, path string, build func(pb *lib.PackageBuilder, path string) error) error {
-	buildRoot := root
+// rootBuilder collects the components found under one metadata root.
+type rootBuilder struct {
+	lib.PackageBuilder
+	// root is the directory the files come from.  The Root of the package
+	// builder is root, or a copy of it without the files that .forceignore
+	// leaves out.
+	root string
+	// cleanup deletes the copy.
+	cleanup func()
+	// used is set once components are added without an error.
+	used bool
+}
+
+// builder returns the builder of the components under root.  A set has one
+// builder per root, so that components of the same object, named separately,
+// are composed into one file.
+func (s *sourceSet) builder(root string) (*rootBuilder, error) {
+	for _, existing := range s.builders {
+		if existing.root == root {
+			return existing, nil
+		}
+	}
+	builder := &rootBuilder{PackageBuilder: lib.NewPushBuilder(), root: root, cleanup: func() {}}
+	builder.Root = root
+	builder.DeferComposing()
 	if s.ignore != nil {
 		mirror, cleanup, err := s.ignore.mirrorWithoutIgnored(root)
 		if err != nil {
-			return err
+			cleanup()
+			return nil, err
 		}
-		defer cleanup()
-		buildRoot = mirror
+		builder.Root = mirror
+		builder.cleanup = cleanup
 	}
-	if path != "" && buildRoot != root {
-		if relative, err := filepath.Rel(root, path); err == nil {
-			path = filepath.Join(buildRoot, relative)
+	s.builders = append(s.builders, builder)
+	return builder, nil
+}
+
+// path translates a path under the root to the directory that the builder
+// reads.
+func (b *rootBuilder) path(path string) string {
+	if b.Root == b.root {
+		return path
+	}
+	relative, err := filepath.Rel(b.root, path)
+	if err != nil {
+		return path
+	}
+	return filepath.Join(b.Root, relative)
+}
+
+// newCollectedSourceSet returns a set of the components that add adds with
+// addPath and addMetadata.
+func newCollectedSourceSet(ignore *forceIgnore, add func(s *sourceSet) error) (*sourceSet, error) {
+	s := newSourceSet()
+	s.ignore = ignore
+	defer func() {
+		for _, builder := range s.builders {
+			builder.cleanup()
 		}
+		s.builders = nil
+	}()
+	if err := add(s); err != nil {
+		return nil, err
 	}
-	pb := lib.NewPushBuilder()
-	pb.Root = buildRoot
-	if err := build(&pb, path); err != nil {
-		return err
+	for _, builder := range s.builders {
+		if !builder.used {
+			continue
+		}
+		if err := builder.Compose(); err != nil {
+			return nil, err
+		}
+		// Report the directory the files came from, not the copy.
+		builder.Root = builder.root
+		s.merge(&builder.PackageBuilder)
 	}
-	// Report the directory the files came from, not the copy.
-	pb.Root = root
-	s.merge(&pb)
-	return nil
+	return s, nil
 }
 
 // addPath adds the components under a source directory or file.
@@ -210,32 +262,48 @@ func (s *sourceSet) addPath(path string) error {
 	}
 	absolute, _ := filepath.Abs(path)
 	for _, root := range roots {
-		inside := strings.HasPrefix(absolute, root+string(os.PathSeparator))
-		err := s.buildFromRoot(root, absolute, func(pb *lib.PackageBuilder, target string) error {
-			if inside {
-				// The path is a type directory, or a file or directory
-				// inside one.
-				if _, err := os.Stat(target); err != nil {
-					// Everything at the path is ignored.
-					return nil
-				}
-				return pb.Add(target)
-			}
-			entries, err := os.ReadDir(pb.Root)
-			if err != nil {
-				return err
-			}
-			for _, entry := range entries {
-				if entry.IsDir() && lib.IsMetadataDirectory(entry.Name()) {
-					if err := pb.AddDirectory(filepath.Join(pb.Root, entry.Name())); err != nil {
-						return err
-					}
-				}
-			}
-			return nil
-		})
+		builder, err := s.builder(root)
 		if err != nil {
 			return err
+		}
+		if err := builder.addUnder(absolute); err != nil {
+			return err
+		}
+		builder.used = true
+	}
+	return nil
+}
+
+func (s *sourceSet) addPaths(paths []string) error {
+	for _, path := range paths {
+		if err := s.addPath(path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addUnder adds the components of the root that are under path, which is
+// inside the root or holds it.
+func (b *rootBuilder) addUnder(path string) error {
+	if strings.HasPrefix(path, b.root+string(os.PathSeparator)) {
+		// The path is a type directory, or a file or directory inside one.
+		target := b.path(path)
+		if _, err := os.Stat(target); err != nil {
+			// Everything at the path is ignored.
+			return nil
+		}
+		return b.Add(target)
+	}
+	entries, err := os.ReadDir(b.Root)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && lib.IsMetadataDirectory(entry.Name()) {
+			if err := b.AddDirectory(filepath.Join(b.Root, entry.Name())); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -244,28 +312,31 @@ func (s *sourceSet) addPath(path string) error {
 // addMetadata adds components named as Type or Type:Name, found in the
 // project's package directories.
 func (s *sourceSet) addMetadata(project *sfProject, names []string) error {
+	var roots []string
+	for _, dir := range project.packageDirs() {
+		found, err := metadataRoots(dir)
+		if err != nil {
+			continue
+		}
+		roots = append(roots, found...)
+	}
 	for _, name := range names {
 		metadataType, member, hasMember := strings.Cut(name, ":")
 		found := false
-		for _, dir := range project.packageDirs() {
-			roots, err := metadataRoots(dir)
+		for _, root := range roots {
+			builder, err := s.builder(root)
 			if err != nil {
 				continue
 			}
-			for _, root := range roots {
-				before, beforeMembers := len(s.files), len(s.types[metadataType])
-				err := s.buildFromRoot(root, "", func(pb *lib.PackageBuilder, _ string) error {
-					if hasMember && member != "*" {
-						return pb.AddMetadataItem(metadataType, member)
-					}
-					return pb.AddMetadataType(metadataType)
-				})
-				if err != nil {
-					continue
-				}
-				if len(s.files) > before || len(s.types[metadataType]) > beforeMembers {
-					found = true
-				}
+			added := builder.Added
+			if hasMember && member != "*" {
+				err = builder.AddMetadataItem(metadataType, member)
+			} else {
+				err = builder.AddMetadataType(metadataType)
+			}
+			if err == nil && builder.Added > added {
+				builder.used = true
+				found = true
 			}
 		}
 		if !found {

@@ -69,31 +69,29 @@ func relativePath(path string) string {
 // collectSource gathers the components named by --source-dir, --metadata
 // and --manifest.
 func collectSource(cmd *cobra.Command, project *sfProject, sourceDirFlag string) (*sourceSet, error) {
-	set := newSourceSet()
+	var ignore *forceIgnore
 	if project != nil {
-		set.ignore = loadForceIgnore(project.Root)
+		ignore = loadForceIgnore(project.Root)
 	}
 	sourceDirs := splitList(cmd, sourceDirFlag)
 	metadata := splitList(cmd, "metadata")
 	manifest, _ := cmd.Flags().GetString("manifest")
-	for _, dir := range sourceDirs {
-		if err := set.addPath(dir); err != nil {
-			return nil, err
+	return newCollectedSourceSet(ignore, func(set *sourceSet) error {
+		if err := set.addPaths(sourceDirs); err != nil {
+			return err
 		}
-	}
-	if manifest != "" {
-		parsed, err := readManifest(manifest)
-		if err != nil {
-			return nil, err
+		if manifest != "" {
+			parsed, err := readManifest(manifest)
+			if err != nil {
+				return err
+			}
+			metadata = append(metadata, parsed.metadataNames()...)
 		}
-		metadata = append(metadata, parsed.metadataNames()...)
-	}
-	if len(metadata) > 0 {
-		if err := set.addMetadata(project, metadata); err != nil {
-			return nil, err
+		if len(metadata) == 0 {
+			return nil
 		}
-	}
-	return set, nil
+		return set.addMetadata(project, metadata)
+	})
 }
 
 func newProjectConvertSourceCmd() *cobra.Command {
@@ -123,7 +121,8 @@ func newProjectConvertSourceCmd() *cobra.Command {
 				if rootDir == "" {
 					rootDir = project.defaultPackageDir()
 				}
-				if err := set.addPath(rootDir); err != nil {
+				set, err = newCollectedSourceSet(loadForceIgnore(project.Root), func(set *sourceSet) error { return set.addPath(rootDir) })
+				if err != nil {
 					return err
 				}
 			}
@@ -340,18 +339,7 @@ func writeSourceFormat(root string, files lib.ForceMetadataFiles, query lib.Forc
 
 // objectChildTypes maps a directory of a decomposed custom object to the
 // metadata type of the files in it.
-var objectChildTypes = map[string]string{
-	"businessProcesses": "BusinessProcess",
-	"compactLayouts":    "CompactLayout",
-	"fields":            "CustomField",
-	"fieldSets":         "FieldSet",
-	"indexes":           "Index",
-	"listViews":         "ListView",
-	"recordTypes":       "RecordType",
-	"sharingReasons":    "SharingReason",
-	"validationRules":   "ValidationRule",
-	"webLinks":          "WebLink",
-}
+var objectChildTypes = lib.ObjectChildTypes
 
 // mdapiSelection returns a function that reports whether a component of the
 // metadata format directory is one of those named by a manifest, by
@@ -777,12 +765,11 @@ func newProjectGenerateManifestCmd() *cobra.Command {
 				}
 			}
 			if len(sourceDirs) > 0 {
-				set := newSourceSet()
-				set.ignore = loadForceIgnore(project.Root)
-				for _, dir := range sourceDirs {
-					if err := set.addPath(dir); err != nil {
-						return err
-					}
+				set, err := newCollectedSourceSet(loadForceIgnore(project.Root), func(set *sourceSet) error {
+					return set.addPaths(sourceDirs)
+				})
+				if err != nil {
+					return err
 				}
 				for metadataType, members := range set.types {
 					for _, member := range members {
