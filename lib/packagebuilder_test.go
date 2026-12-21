@@ -583,6 +583,27 @@ var _ = Describe("Packagebuilder", func() {
 			Expect(object).To(ContainSubstring("<fullName>Score__c</fullName>"))
 		})
 
+		DescribeTable("deploys a formula that does not parse as it is written",
+			func(formula string) {
+				mustWrite(tempDir+"/src/objects/Widget__c/fields/Broken__c.field-meta.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Broken__c</fullName>
+    <formula>`+formula+`</formula>
+    <label>Broken</label>
+    <type>Text</type>
+</CustomField>
+`)
+				logrus.SetOutput(io.Discard)
+				defer logrus.SetOutput(os.Stderr)
+
+				Expect(pb.AddDirectory(tempDir + "/src/objects/Widget__c")).To(Succeed())
+				Expect(string(pb.Files["objects/Widget__c.object"])).To(ContainSubstring("<formula>" + formula + "</formula>"))
+			},
+			Entry("incomplete", "IF("),
+			Entry("with an unknown function", "FOO(1)"),
+			Entry("with text after the end", "1 + 2 3"),
+		)
+
 		It("gives the same result when the files are added one at a time", func() {
 			Expect(pb.AddFile(tempDir + "/src/objects/Widget__c/fields/Score__c.field-meta.xml")).To(Succeed())
 			Expect(pb.AddFile(tempDir + "/src/objects/Widget__c/Widget__c.object-meta.xml")).To(Succeed())

@@ -75,7 +75,7 @@ require (
 	github.com/muesli/termenv v0.15.2 // indirect
 	github.com/nbio/xml v0.0.0-20260302224236-9f64bb3b5a9e // indirect
 	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 // indirect
-	github.com/octoberswimmer/sformula v0.23.0 // indirect
+	github.com/octoberswimmer/sformula v0.26.0 // indirect
 	github.com/rivo/uniseg v0.4.4 // indirect
 	github.com/russross/blackfriday/v2 v2.1.0 // indirect
 	github.com/sergeymakinen/go-bmp v1.0.0 // indirect
