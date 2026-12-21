@@ -471,6 +471,8 @@ force --sf org list                  # the same mode without the symlink
 
 167 `sf` commands are implemented. [docs/sf-compatibility.md](docs/sf-compatibility.md) lists them with the `force` command each corresponds to, the flags that are not supported, and the `sf` commands that are not implemented. [docs/sf/sf.md](docs/sf/sf.md) has the help for each command.
 
+This mode reads the project's `.forceignore` as `sf` does when it deploys, retrieves, converts, or deletes source. A pattern has to match the whole file name: use `**/Greeter.cls*` to cover both a class and its `-meta.xml` file. `force push`, `force import`, and `force fetch` do not read `.forceignore`.
+
 ### Plugins
 
 sf plugins are npm packages, which this mode cannot load. A plugin of this mode is a native executable, published for each operating system and architecture as an OCI artifact on a container registry. Installing one downloads the executable for your platform into `~/.sf/plugins`; its commands then run it as a child process.

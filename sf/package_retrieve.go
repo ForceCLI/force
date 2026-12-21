@@ -260,7 +260,7 @@ func newPackageVersionRetrieveCmd() *cobra.Command {
 					query = manifest.query()
 				}
 			}
-			written, err := writeSourceFormat(filepath.Join(destination, "main", "default"), files, query)
+			written, err := writeSourceFormat(filepath.Join(destination, "main", "default"), files, query, nil)
 			if err != nil {
 				return err
 			}

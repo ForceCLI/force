@@ -134,6 +134,12 @@ type sourceSet struct {
 	// deletedPaths holds the files of the components a deploy deletes,
 	// relative to the project, keyed by type and name ("ApexClass###A").
 	deletedPaths map[string][]string
+	// ignored holds the components named as Type:Name that addMetadata left
+	// out because .forceignore covers them.
+	ignored []string
+	// allowMissing makes addMetadata list a component that has no files in
+	// the manifest instead of returning an error.
+	allowMissing bool
 	// noFiles marks a set that stands for a deployment whose local files
 	// are not known: sf then lists no files for it.
 	noFiles bool
@@ -261,6 +267,11 @@ func (s *sourceSet) addPath(path string) error {
 		return err
 	}
 	absolute, _ := filepath.Abs(path)
+	if s.ignore != nil {
+		if err := s.ignore.checkPath(absolute); err != nil {
+			return err
+		}
+	}
 	for _, root := range roots {
 		builder, err := s.builder(root)
 		if err != nil {
@@ -309,8 +320,22 @@ func (b *rootBuilder) addUnder(path string) error {
 	return nil
 }
 
+// addNamed adds the components named by a metadata type and a member, which
+// is "*" for all of them, and reports whether there were any.
+func addNamed(builder *lib.PackageBuilder, metadataType, member string) bool {
+	added := builder.Added
+	var err error
+	if member == "*" {
+		err = builder.AddMetadataType(metadataType)
+	} else {
+		err = builder.AddMetadataItem(metadataType, member)
+	}
+	return err == nil && builder.Added > added
+}
+
 // addMetadata adds components named as Type or Type:Name, found in the
-// project's package directories.
+// project's package directories.  A component named as Type:Name whose files
+// are ignored is recorded in s.ignored.
 func (s *sourceSet) addMetadata(project *sfProject, names []string) error {
 	var roots []string
 	for _, dir := range project.packageDirs() {
@@ -320,30 +345,77 @@ func (s *sourceSet) addMetadata(project *sfProject, names []string) error {
 		}
 		roots = append(roots, found...)
 	}
+	if s.ignore != nil {
+		for _, root := range roots {
+			if err := s.ignore.checkPath(root); err != nil {
+				return err
+			}
+		}
+	}
 	for _, name := range names {
 		metadataType, member, hasMember := strings.Cut(name, ":")
+		if !hasMember {
+			member = "*"
+		}
 		found := false
 		for _, root := range roots {
 			builder, err := s.builder(root)
 			if err != nil {
 				continue
 			}
-			added := builder.Added
-			if hasMember && member != "*" {
-				err = builder.AddMetadataItem(metadataType, member)
-			} else {
-				err = builder.AddMetadataType(metadataType)
-			}
-			if err == nil && builder.Added > added {
+			if addNamed(&builder.PackageBuilder, metadataType, member) {
 				builder.used = true
 				found = true
 			}
 		}
-		if !found {
+		if found {
+			continue
+		}
+		switch {
+		case member != "*" && s.isIgnored(roots, metadataType, member):
+			s.ignored = append(s.ignored, name)
+		case s.allowMissing:
+			if err := checkTypeName(metadataType); err != nil {
+				return err
+			}
+			if !containsString(s.types[metadataType], member) {
+				s.types[metadataType] = append(s.types[metadataType], member)
+			}
+		default:
 			return newError("SfError", "No source-backed components present in the package for %s.", name)
 		}
 	}
 	return nil
+}
+
+// isIgnored reports whether a component that is not in the set has files
+// under one of the roots that .forceignore covers.
+func (s *sourceSet) isIgnored(roots []string, metadataType, member string) bool {
+	if s.ignore == nil {
+		return false
+	}
+	for _, root := range roots {
+		builder := lib.NewPushBuilder()
+		builder.Root = root
+		builder.DeferComposing()
+		if addNamed(&builder, metadataType, member) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkTypeName returns an error when sf has no metadata type of this name.
+func checkTypeName(metadataType string) error {
+	if lib.IsMetadataTypeName(metadataType) || registryKnowsType(metadataType) {
+		return nil
+	}
+	return &Error{
+		Name:     "RegistryError",
+		Message:  fmt.Sprintf("Missing metadata type definition in registry for id '%s'.", metadataType),
+		ExitCode: 1,
+		Actions:  append(typeNameSuggestions(metadataType), registryTypeAdvice),
+	}
 }
 
 type packageManifest struct {

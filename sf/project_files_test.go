@@ -72,7 +72,7 @@ func TestSourceComponentsAreFoundByName(t *testing.T) {
 				addNamedComponents(t, project)
 				if ignored {
 					// The files are then read from a copy of the project.
-					os.WriteFile(filepath.Join(project, ".forceignore"), []byte("**/GreeterTest.cls\n"), 0o644)
+					os.WriteFile(filepath.Join(project, ".forceignore"), []byte("**/GreeterTest.cls*\n"), 0o644)
 				}
 				out := filepath.Join(home, "out")
 				if _, errOut, status := run(append([]string{"project", "convert", "source", "-d", out}, tt.args...)...); status != 0 {
@@ -101,10 +101,9 @@ func TestSourceComponentsAreFoundByName(t *testing.T) {
 }
 
 func TestSourceComponentsThatDoNotExistAreReported(t *testing.T) {
-	project := newSourceProject(t, useTempHome(t))
-	os.WriteFile(filepath.Join(project, ".forceignore"), []byte("**/GreeterTest.cls\n"), 0o644)
-	for _, name := range []string{"CustomField:Invoice__c.Missing__c", "CustomField:Missing__c.Amount__c", "CustomField:Amount__c", "ValidationRule", "Layout:Missing", "ApexClass:GreeterTest"} {
-		_, errOut, status := run("project", "convert", "source", "-m", name, "-d", "out")
+	deploySetup(t)
+	for _, name := range []string{"CustomField:Invoice__c.Missing__c", "CustomField:Missing__c.Amount__c", "CustomField:Amount__c", "ValidationRule", "Layout:Missing"} {
+		_, errOut, status := run("project", "deploy", "start", "-m", name)
 		if status != 1 || !strings.Contains(errOut, "No source-backed components present in the package for "+name+".") {
 			t.Errorf("%s: status %d, stderr %q", name, status, errOut)
 		}
@@ -113,7 +112,7 @@ func TestSourceComponentsThatDoNotExistAreReported(t *testing.T) {
 
 func TestReadingSourceDeletesTheCopyWithoutIgnoredFiles(t *testing.T) {
 	project := newSourceProject(t, useTempHome(t))
-	os.WriteFile(filepath.Join(project, ".forceignore"), []byte("**/GreeterTest.cls\n"), 0o644)
+	os.WriteFile(filepath.Join(project, ".forceignore"), []byte("**/GreeterTest.cls*\n"), 0o644)
 	temp := t.TempDir()
 	t.Setenv("TMPDIR", temp)
 	run("project", "convert", "source", "-m", "ApexClass:Greeter", "-m", "ApexClass:Missing", "-d", "out")

@@ -67,8 +67,8 @@ func relativePath(path string) string {
 }
 
 // collectSource gathers the components named by --source-dir, --metadata
-// and --manifest.
-func collectSource(cmd *cobra.Command, project *sfProject, sourceDirFlag string) (*sourceSet, error) {
+// and --manifest.  allowMissing is the field of the same name of the set.
+func collectSource(cmd *cobra.Command, project *sfProject, sourceDirFlag string, allowMissing bool) (*sourceSet, error) {
 	var ignore *forceIgnore
 	if project != nil {
 		ignore = loadForceIgnore(project.Root)
@@ -77,6 +77,7 @@ func collectSource(cmd *cobra.Command, project *sfProject, sourceDirFlag string)
 	metadata := splitList(cmd, "metadata")
 	manifest, _ := cmd.Flags().GetString("manifest")
 	return newCollectedSourceSet(ignore, func(set *sourceSet) error {
+		set.allowMissing = allowMissing
 		if err := set.addPaths(sourceDirs); err != nil {
 			return err
 		}
@@ -112,11 +113,11 @@ func newProjectConvertSourceCmd() *cobra.Command {
 					return flagParseError("", "root-dir", rootDir+" exists but is not a directory")
 				}
 			}
-			set, err := collectSource(cmd, project, "source-dir")
+			set, err := collectSource(cmd, project, "source-dir", true)
 			if err != nil {
 				return err
 			}
-			if len(set.files) == 0 {
+			if !cmd.Flags().Changed("source-dir") && !cmd.Flags().Changed("metadata") && !cmd.Flags().Changed("manifest") {
 				rootDir, _ := cmd.Flags().GetString("root-dir")
 				if rootDir == "" {
 					rootDir = project.defaultPackageDir()
@@ -214,7 +215,9 @@ func componentLocator(project *sfProject) (func(relative string) string, error) 
 // format and returns one entry for each file written, with paths relative
 // to the working directory.  The files are converted in a temporary
 // directory first, so that each can be compared with the file it replaces.
-func writeSourceFormat(root string, files lib.ForceMetadataFiles, query lib.ForceMetadataQuery, locate ...func(relative string) string) ([]fileResult, error) {
+// The files that ignore covers are not written, and have the state Ignored;
+// a nil ignore covers none.
+func writeSourceFormat(root string, files lib.ForceMetadataFiles, query lib.ForceMetadataQuery, ignore *forceIgnore, locate ...func(relative string) string) ([]fileResult, error) {
 	staging, err := os.MkdirTemp("", "sf-source-format")
 	if err != nil {
 		return nil, err
@@ -235,11 +238,30 @@ func writeSourceFormat(root string, files lib.ForceMetadataFiles, query lib.Forc
 			return nil, err
 		}
 	}
-	var results []fileResult
-	err = filepath.Walk(staging, func(staged string, info os.FileInfo, err error) error {
-		if err != nil || !info.Mode().IsRegular() {
-			return err
+	stagedFiles, err := regularFiles(staging)
+	if err != nil {
+		return nil, err
+	}
+	targets := make([]string, len(stagedFiles))
+	for i, staged := range stagedFiles {
+		relative, err := filepath.Rel(staging, staged)
+		if err != nil {
+			return nil, err
 		}
+		targets[i] = filepath.Join(root, relative)
+		if len(locate) > 0 {
+			if located := locate[0](filepath.ToSlash(relative)); located != "" {
+				targets[i] = located
+			}
+		}
+	}
+	if ignore != nil {
+		if err := ignore.check(targets); err != nil {
+			return nil, err
+		}
+	}
+	var results []fileResult
+	place := func(staged, target string) error {
 		relative, err := filepath.Rel(staging, staged)
 		if err != nil {
 			return err
@@ -248,20 +270,16 @@ func writeSourceFormat(root string, files lib.ForceMetadataFiles, query lib.Forc
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(root, relative)
-		if len(locate) > 0 {
-			if located := locate[0](filepath.ToSlash(relative)); located != "" {
-				target = located
-			}
-		}
 		state := "Add"
-		if existing, err := os.ReadFile(target); err == nil {
+		if ignore != nil && ignore.leavesOutRetrieved(target) {
+			state = "Ignored"
+		} else if existing, err := os.ReadFile(target); err == nil {
 			state = "Changed"
 			if sha256.Sum256(existing) == sha256.Sum256(data) {
 				state = "Unchanged"
 			}
 		}
-		if state != "Unchanged" {
+		if state != "Unchanged" && state != "Ignored" {
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}
@@ -289,9 +307,11 @@ func writeSourceFormat(root string, files lib.ForceMetadataFiles, query lib.Forc
 			results = append(results, fileResult{FullName: fullName, Type: metadataType, FilePath: relativePath(filepath.Dir(target)), State: state})
 		}
 		return nil
-	})
-	if err != nil {
-		return nil, err
+	}
+	for i, staged := range stagedFiles {
+		if err := place(staged, targets[i]); err != nil {
+			return nil, err
+		}
 	}
 	sort.Slice(results, func(i, j int) bool {
 		a, b := results[i], results[j]
@@ -366,13 +386,8 @@ func mdapiSelection(rootDir string, files lib.ForceMetadataFiles, manifestPath s
 	case len(metadata) > 0:
 		for _, name := range metadata {
 			metadataType, member, hasMember := strings.Cut(name, ":")
-			if !lib.IsMetadataTypeName(metadataType) && !registryKnowsType(metadataType) {
-				return nil, &Error{
-					Name:     "RegistryError",
-					Message:  fmt.Sprintf("Missing metadata type definition in registry for id '%s'.", metadataType),
-					ExitCode: 1,
-					Actions:  append(typeNameSuggestions(metadataType), registryTypeAdvice),
-				}
+			if err := checkTypeName(metadataType); err != nil {
+				return nil, err
 			}
 			if !hasMember {
 				member = "*"
@@ -502,7 +517,7 @@ func newProjectConvertMdapiCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			results, err := writeSourceFormat(target, files, query)
+			results, err := writeSourceFormat(target, files, query, nil)
 			if err != nil {
 				stop("failed")
 				return err

@@ -106,22 +106,36 @@ func deleteTargets(cmd *cobra.Command, project *sfProject) ([]*deleteTarget, err
 		}
 	}
 	ignore := loadForceIgnore(project.Root)
+	ignoredAny := false
 	for _, path := range splitList(cmd, "source-dir") {
 		set, err := newCollectedSourceSet(ignore, func(set *sourceSet) error { return set.addPath(path) })
 		if err != nil {
 			return nil, err
+		}
+		if len(set.types) == 0 {
+			all, err := newCollectedSourceSet(nil, func(set *sourceSet) error { return set.addPath(path) })
+			ignoredAny = ignoredAny || (err == nil && len(all.types) > 0)
 		}
 		addSet(set)
 	}
 	for _, name := range splitList(cmd, "metadata") {
 		set, err := newCollectedSourceSet(ignore, func(set *sourceSet) error { return set.addMetadata(project, []string{name}) })
 		if err != nil {
+			// Do not delete a component in the org when .forceignore
+			// covers one of the files of a component.
+			if e, ok := err.(*Error); ok && e.Name != "SfError" {
+				return nil, err
+			}
 			if metadataType, member, hasMember := strings.Cut(name, ":"); hasMember && member != "*" {
 				add(metadataType, strings.TrimSpace(member))
 			}
 			continue
 		}
+		ignoredAny = ignoredAny || len(set.ignored) > 0
 		addSet(set)
+	}
+	if len(targets) == 0 && ignoredAny {
+		return nil, newError("ComponentSetError", "No source-backed components present in the package.")
 	}
 	return targets, nil
 }

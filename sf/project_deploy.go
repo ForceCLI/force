@@ -990,7 +990,7 @@ func newProjectDeployStartCmd(validate bool) *cobra.Command {
 						destructive["destructiveChangesPost.xml"] = destructiveChanges(changes.remove, projectAPIVersion(project))
 					}
 				} else {
-					source, err = collectSource(cmd, project, "source-dir")
+					source, err = collectSource(cmd, project, "source-dir", false)
 					if err != nil {
 						return err
 					}
@@ -1755,6 +1755,22 @@ func newProjectRetrieveStartCmd() *cobra.Command {
 			if versionProject == nil {
 				versionProject, _ = loadProject()
 			}
+			// ignore holds the patterns of the project that the files are
+			// written to, or that has the --source-dir files.
+			var ignore *forceIgnore
+			if project != nil {
+				ignore = loadForceIgnore(project.Root)
+				if len(metadata) > 0 || manifest != "" {
+					for _, dir := range project.packageDirs() {
+						if _, err := os.Stat(dir); err != nil {
+							continue
+						}
+						if err := ignore.checkPath(dir); err != nil {
+							return err
+						}
+					}
+				}
+			}
 			var query lib.ForceMetadataQuery
 			for _, name := range metadata {
 				metadataType, member, hasMember := strings.Cut(name, ":")
@@ -1772,7 +1788,7 @@ func newProjectRetrieveStartCmd() *cobra.Command {
 			}
 			if len(sourceDirs) > 0 {
 				// Retrieve the components that exist in the directories.
-				set, err := newCollectedSourceSet(nil, func(set *sourceSet) error { return set.addPaths(sourceDirs) })
+				set, err := newCollectedSourceSet(ignore, func(set *sourceSet) error { return set.addPaths(sourceDirs) })
 				if err != nil {
 					return err
 				}
@@ -1805,6 +1821,15 @@ func newProjectRetrieveStartCmd() *cobra.Command {
 					}, [][2]string{{"Status", status}, {"Elapsed Time", formatElapsed(0)}})
 				}
 			}
+			if len(sourceDirs) > 0 && len(query) == 0 && len(packageNames) == 0 {
+				// The directories have no components, or .forceignore
+				// covers them all.  This is not a request for all the
+				// changes in the org.
+				result := newOrderedMap()
+				result.Set("files", []interface{}{})
+				earlyFrame("done", "⠁")
+				return emit(cmd, result, func(w io.Writer) { fmt.Fprintln(w, "Nothing retrieved") })
+			}
 			if targetMetadataDir == "" && project != nil && len(packageNames) == 0 && tracksSource(org) {
 				tracking = newSourceTracking(project, org)
 				trackingState, err = tracking.state(true)
@@ -1818,9 +1843,15 @@ func newProjectRetrieveStartCmd() *cobra.Command {
 					byType := map[string][]string{}
 					var types []string
 					for _, member := range trackingState.outOfSync {
+						component := trackingState.components[member.key()]
+						if member.IsNameObsolete && component != nil && component.xml != "" && ignore.ignores(filepath.Join(project.Root, filepath.FromSlash(component.xml))) {
+							// The local files stay, so the deletion is
+							// not recorded as retrieved.
+							continue
+						}
 						retrieveKeys = append(retrieveKeys, member.key())
 						if member.IsNameObsolete {
-							if component := trackingState.components[member.key()]; component != nil && trackingState.exists(component) {
+							if component != nil && trackingState.exists(component) {
 								remoteDeletes = append(remoteDeletes, component)
 							}
 							continue
@@ -1986,14 +2017,20 @@ func newProjectRetrieveStartCmd() *cobra.Command {
 			if len(query) == 0 {
 				query = wildcardQuery
 			}
-			written, err := writeSourceFormat(target, files, query, locate...)
+			written, err := writeSourceFormat(target, files, query, ignore, locate...)
 			if err != nil {
 				return err
 			}
 			// sf lists the directory of an object when it converts
 			// metadata, and not when it retrieves.
+			// The files that .forceignore covers were not written.
+			ignoredKeys := map[string]bool{}
 			kept := written[:0]
 			for _, file := range written {
+				if file.State == "Ignored" {
+					ignoredKeys[file.Type+"###"+file.FullName] = true
+					continue
+				}
 				if info, err := os.Stat(file.FilePath); err == nil && info.IsDir() {
 					continue
 				}
@@ -2049,10 +2086,10 @@ func newProjectRetrieveStartCmd() *cobra.Command {
 				}
 				for _, component := range remoteDeletes {
 					for _, file := range component.files {
-						if !trackingState.onDisk[file] {
+						absolute := filepath.Join(project.Root, filepath.FromSlash(file))
+						if !trackingState.onDisk[file] || ignore.ignores(absolute) {
 							continue
 						}
-						absolute := filepath.Join(project.Root, filepath.FromSlash(file))
 						if err := os.Remove(absolute); err != nil {
 							return err
 						}
@@ -2074,10 +2111,18 @@ func newProjectRetrieveStartCmd() *cobra.Command {
 					return err
 				}
 				// The members that were asked for, and the members of the
-				// components that came back, are now in sync.
-				keys := append([]string{}, retrieveKeys...)
+				// components that came back, are now in sync, except the
+				// ones that were not written because they are ignored.
+				var keys []string
 				for _, file := range written {
-					keys = append(keys, file.Type+"###"+file.FullName)
+					key := file.Type + "###" + file.FullName
+					keys = append(keys, key)
+					delete(ignoredKeys, key)
+				}
+				for _, key := range retrieveKeys {
+					if !ignoredKeys[key] {
+						keys = append(keys, key)
+					}
 				}
 				if _, _, err := tracking.syncRemote(keys, nil); err != nil {
 					return err

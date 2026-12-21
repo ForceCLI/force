@@ -37,8 +37,9 @@ func TestForceIgnorePatterns(t *testing.T) {
 			t.Errorf("ignores(%s) = %v, want %v", path, got, want)
 		}
 	}
-	if !ignore.ignoresComponentFile(filepath.Join(root, "force-app/main/default/classes/GreeterTest.cls-meta.xml")) {
-		t.Error("the -meta.xml file of an ignored class is not left out")
+	class := filepath.Join(root, "force-app/main/default/classes/GreeterTest.cls")
+	if !ignore.leavesOut(class) || ignore.leavesOut(class+"-meta.xml") {
+		t.Error("a pattern without -meta.xml does not match the class only")
 	}
 }
 
@@ -64,7 +65,7 @@ func TestProjectListIgnored(t *testing.T) {
 
 func TestForceIgnoredFilesAreNotDeployedOrConverted(t *testing.T) {
 	_, fake, project := deploySetup(t)
-	os.WriteFile(filepath.Join(project, ".forceignore"), []byte("**/GreeterTest.cls\n**/Invoice__c/fields/\n"), 0o644)
+	os.WriteFile(filepath.Join(project, ".forceignore"), []byte("**/GreeterTest.cls*\n**/Invoice__c/fields/\n"), 0o644)
 	if _, errOut, status := run("project", "deploy", "start", "-d", "force-app", "--json"); status != 0 {
 		t.Fatalf("status %d %s", status, errOut)
 	}
