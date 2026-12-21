@@ -191,6 +191,10 @@ type PackageBuilder struct {
 	// SourceFormat reports whether any file added was in source (sfdx)
 	// format and had to be converted to metadata format.
 	SourceFormat bool
+	// PreferSourceContent selects the content of a static resource that has
+	// several content files with PreferredStaticResourceContent. Otherwise
+	// Name.resource is used.
+	PreferSourceContent bool
 	// nestedPaths maps the metadata format path of a file added from a
 	// subdirectory of its type's directory to the path it was added from,
 	// both relative to Root and slash-separated.
@@ -425,7 +429,7 @@ func HasSourceFormatFiles(root string) (bool, error) {
 		if info.Mode().IsRegular() {
 			_, _, found = sourceFormatFile(root, path)
 			if !found {
-				_, _, found = sourceFormatStaticResource(root, path)
+				_, _, found = sourceFormatStaticResource(root, path, StaticResourceContent)
 			}
 		}
 		return nil

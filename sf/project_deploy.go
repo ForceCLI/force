@@ -2044,6 +2044,15 @@ func newProjectRetrieveStartCmd() *cobra.Command {
 				if a.Type != b.Type {
 					return a.Type < b.Type
 				}
+				if a.Type == "StaticResource" {
+					// The -meta.xml file follows the content.
+					if a.FullName != b.FullName {
+						return a.FullName < b.FullName
+					}
+					if aMeta, bMeta := isMetaFile(a.FilePath), isMetaFile(b.FilePath); aMeta != bMeta {
+						return bMeta
+					}
+				}
 				if a.FilePath != b.FilePath {
 					return a.FilePath < b.FilePath
 				}

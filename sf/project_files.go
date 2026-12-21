@@ -202,6 +202,7 @@ func (s *sourceSet) builder(root string) (*rootBuilder, error) {
 	}
 	builder := &rootBuilder{PackageBuilder: lib.NewPushBuilder(), root: root, cleanup: func() {}}
 	builder.Root = root
+	builder.PreferSourceContent = true
 	builder.DeferComposing()
 	if s.ignore != nil {
 		mirror, cleanup, err := s.ignore.mirrorWithoutIgnored(root)
@@ -253,8 +254,40 @@ func newCollectedSourceSet(ignore *forceIgnore, add func(s *sourceSet) error) (*
 		// Report the directory the files came from, not the copy.
 		builder.Root = builder.root
 		s.merge(&builder.PackageBuilder)
+		if err := s.checkStaticResources(builder); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
+}
+
+// checkStaticResources returns the error sf gives when .forceignore covers all
+// the files of an expanded static resource in the set and not its -meta.xml
+// file.
+func (s *sourceSet) checkStaticResources(builder *rootBuilder) error {
+	if s.ignore == nil {
+		return nil
+	}
+	for file := range builder.Files {
+		name, isMeta := strings.CutSuffix(filepath.Base(file), ".resource-meta.xml")
+		if !isMeta || filepath.Base(filepath.Dir(file)) != "staticresources" {
+			continue
+		}
+		if err := s.checkStaticResource(builder.root, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *sourceSet) checkStaticResource(root, name string) error {
+	directory := filepath.Join(root, "staticresources", name)
+	meta := directory + ".resource-meta.xml"
+	files, err := regularFiles(directory)
+	if err == nil && len(files) > 0 && s.ignore.ignoresAll(files) && isRegularFile(meta) && !s.ignore.ignores(meta) {
+		return newError("NoContentFoundError", "SourceComponent %s (metadata type = StaticResource) is missing its content file.", name)
+	}
+	return nil
 }
 
 // addPath adds the components under a source directory or file.
@@ -373,6 +406,13 @@ func (s *sourceSet) addMetadata(project *sfProject, names []string) error {
 		}
 		switch {
 		case member != "*" && s.isIgnored(roots, metadataType, member):
+			if metadataType == "StaticResource" {
+				for _, root := range roots {
+					if err := s.checkStaticResource(root, member); err != nil {
+						return err
+					}
+				}
+			}
 			s.ignored = append(s.ignored, name)
 		case s.allowMissing:
 			if err := checkTypeName(metadataType); err != nil {
@@ -505,7 +545,12 @@ func (s *sourceSet) localPaths(metadataPath string) []string {
 	var paths []string
 	for _, root := range s.roots {
 		base := filepath.Join(root, filepath.FromSlash(metadataPath))
+		resourcePaths := staticResourceSourcePaths(metadataPath, root)
 		for _, candidate := range []string{base, base + "-meta.xml"} {
+			// The content of a static resource is in resourcePaths.
+			if candidate == base && len(resourcePaths) > 0 {
+				continue
+			}
 			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 				paths = append(paths, candidate)
 			}
@@ -516,7 +561,7 @@ func (s *sourceSet) localPaths(metadataPath string) []string {
 				paths = append(paths, candidate)
 			}
 		}
-		paths = append(paths, staticResourceSourcePaths(metadataPath, root)...)
+		paths = append(paths, resourcePaths...)
 		if len(paths) > 0 {
 			return paths
 		}
@@ -541,13 +586,14 @@ func (s *sourceSet) localPaths(metadataPath string) []string {
 // staticResourceSourcePaths returns the source format content files of the
 // static resource at a metadata format path such as
 // staticresources/Leaflet.resource: the files in the expanded directory
-// staticresources/Leaflet, or a file such as staticresources/Leaflet.js.
+// staticresources/Leaflet, or a file such as staticresources/Leaflet.js or
+// staticresources/Leaflet.resource.
 func staticResourceSourcePaths(metadataPath string, root string) []string {
 	directory, file := path.Split(metadataPath)
 	if directory != "staticresources/" || path.Ext(file) != ".resource" {
 		return nil
 	}
-	content, ok := lib.StaticResourceContent(filepath.Join(root, "staticresources"), strings.TrimSuffix(file, ".resource"))
+	content, ok := lib.PreferredStaticResourceContent(filepath.Join(root, "staticresources"), strings.TrimSuffix(file, ".resource"))
 	if !ok {
 		return nil
 	}

@@ -270,7 +270,7 @@ func newPackageVersionRetrieveCmd() *cobra.Command {
 			}
 			results := make([]*orderedMap, 0, len(written))
 			rows := make([][]string, 0, len(written))
-			for _, item := range written {
+			for _, item := range collapseExpandedResources(written) {
 				results = append(results, orderedFields("fullName", item.FullName, "type", item.Type, "filePath", item.FilePath))
 				rows = append(rows, []string{item.FullName, item.Type, item.FilePath})
 			}

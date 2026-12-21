@@ -66,6 +66,9 @@ func TestConvertSourceAppliesForceIgnoreAsSfDoes(t *testing.T) {
 		{"the content of a static resource", "**/Lib.js", []string{"-m", "StaticResource:Lib"}, "staticresources/Lib.resource staticresources/Lib.resource-meta.xml", []string{"Lib"}, ""},
 		{"the -meta.xml file of a static resource", "**/Lib.resource-meta.xml", []string{"-m", "StaticResource:Lib"}, "", nil, ""},
 		{"all the files of an expanded static resource", "**/staticresources/Zip/**", []string{"-m", "StaticResource:Zip"}, "", nil, "Error (NoContentFoundError): SourceComponent Zip (metadata type = StaticResource) is missing its content file."},
+		{"all the files of an expanded static resource in the directory", "**/staticresources/Zip", []string{"-p", "force-app/main/default/staticresources"}, "", nil, "Error (NoContentFoundError): "},
+		{"all the files of an expanded static resource of the type", "**/staticresources/Zip", []string{"-m", "StaticResource"}, "", nil, "Error (NoContentFoundError): "},
+		{"all the files of an expanded static resource that is not named", "**/staticresources/Zip", []string{"-m", "ApexClass:Greeter"}, greeter, []string{"Greeter"}, ""},
 		{"a pattern without -meta.xml", "*.installedPackage", []string{"-p", "force-app/main/default/installedPackages"}, "installedPackages/Pkg.installedPackage", []string{"Pkg"}, ""},
 		{"a pattern with -meta.xml", "*.installedPackage-meta.xml", []string{"-p", "force-app/main/default/installedPackages"}, "", nil, ""},
 	}

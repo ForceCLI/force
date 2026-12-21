@@ -276,3 +276,53 @@ func TestHasSourceFormatFiles_static_resources(t *testing.T) {
 		})
 	}
 }
+
+func TestPreferredStaticResourceContent(t *testing.T) {
+	meta := func(contentType string) string {
+		return "<StaticResource><contentType>" + contentType + "</contentType></StaticResource>"
+	}
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"directory before file":          {map[string]string{"staticresources/R.resource-meta.xml": meta("application/zip"), "staticresources/R/a.js": "a", "staticresources/R.resource": "r"}, "R"},
+		"extension of the content type":  {map[string]string{"staticresources/R.resource-meta.xml": meta("text/plain"), "staticresources/R.css": "c", "staticresources/R.resource": "r", "staticresources/R.txt": "t"}, "R.txt"},
+		"first by name":                  {map[string]string{"staticresources/R.resource-meta.xml": meta("text/plain"), "staticresources/R.css": "c", "staticresources/R.resource": "r"}, "R.css"},
+		"only the metadata format file":  {map[string]string{"staticresources/R.resource-meta.xml": meta("text/plain"), "staticresources/R.resource": "r"}, "R.resource"},
+		"file of a resource named alike": {map[string]string{"staticresources/R.resource-meta.xml": meta("text/plain"), "staticresources/R2.txt": "t"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeStaticResourceFixture(t, root, tc.files)
+			directory := filepath.Join(root, "staticresources")
+			got, ok := PreferredStaticResourceContent(directory, "R")
+			want := ""
+			if tc.want != "" {
+				want = filepath.Join(directory, tc.want)
+			}
+			if got != want || ok != (want != "") {
+				t.Errorf("content = %q, %v, want %q", got, ok, want)
+			}
+		})
+	}
+}
+
+func TestStaticResourceExtension(t *testing.T) {
+	for contentType, want := range map[string]string{
+		"application/javascript":       "js",
+		"text/javascript":              "js",
+		"application/x-javascript":     "js",
+		"text/css; charset=utf-8":      "css",
+		"IMAGE/PNG":                    "png",
+		"image/x-png":                  "png",
+		"text/xml":                     "xml",
+		"application/zip":              "zip",
+		"application/x-zip-compressed": "zip",
+		"application/x-foo":            "bin",
+		"":                             "bin",
+	} {
+		if got := StaticResourceExtension(contentType); got != want {
+			t.Errorf("extension of %q = %q, want %q", contentType, got, want)
+		}
+	}
+}

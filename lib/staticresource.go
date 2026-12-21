@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -27,8 +28,9 @@ const staticResourceDirectory = "staticresources"
 //     such as staticresources/Name.js, beside its -meta.xml file.
 //
 // fpath can be the -meta.xml file, the content file, the expanded directory,
-// or any file or directory inside the expanded directory.
-func sourceFormatStaticResource(root string, fpath string) (name string, content string, ok bool) {
+// or any file or directory inside the expanded directory. find is
+// StaticResourceContent or PreferredStaticResourceContent.
+func sourceFormatStaticResource(root string, fpath string, find func(string, string) (string, bool)) (name string, content string, ok bool) {
 	relativePath, err := filepath.Rel(root, fpath)
 	if err != nil || !filepath.IsLocal(relativePath) {
 		return "", "", false
@@ -49,7 +51,7 @@ func sourceFormatStaticResource(root string, fpath string) (name string, content
 	if name == "" || strings.HasPrefix(name, ".") {
 		return "", "", false
 	}
-	content, ok = StaticResourceContent(filepath.Join(root, staticResourceDirectory), name)
+	content, ok = find(filepath.Join(root, staticResourceDirectory), name)
 	if !ok {
 		return "", "", false
 	}
@@ -91,13 +93,97 @@ func StaticResourceContent(typeDirectory string, name string) (string, bool) {
 	return content, content != ""
 }
 
+// PreferredStaticResourceContent returns the path of the content that sf uses
+// for the static resource name in typeDirectory. It differs from
+// StaticResourceContent when there is more than one file: the one with the
+// extension of the resource's content type is used, or else the first by name.
+// That can be name.resource.
+func PreferredStaticResourceContent(typeDirectory string, name string) (string, bool) {
+	expanded := filepath.Join(typeDirectory, name)
+	if info, err := os.Stat(expanded); err == nil && info.IsDir() {
+		return expanded, true
+	}
+	meta := name + ".resource-meta.xml"
+	metaData, err := os.ReadFile(filepath.Join(typeDirectory, meta))
+	if err != nil {
+		return "", false
+	}
+	entries, err := os.ReadDir(typeDirectory)
+	if err != nil {
+		return "", false
+	}
+	preferred := name + "." + StaticResourceExtension(StaticResourceContentType(metaData))
+	content := ""
+	for _, entry := range entries {
+		if entry.Name() == meta || !entry.Type().IsRegular() || !strings.HasPrefix(entry.Name(), name+".") {
+			continue
+		}
+		if content == "" || entry.Name() == preferred {
+			content = entry.Name()
+		}
+	}
+	if content == "" {
+		return "", false
+	}
+	return filepath.Join(typeDirectory, content), true
+}
+
+var staticResourceContentType = regexp.MustCompile(`<contentType>\s*([^<]*?)\s*</contentType>`)
+
+// StaticResourceContentType returns the content type in the -meta.xml file of a
+// static resource.
+func StaticResourceContentType(meta []byte) string {
+	if match := staticResourceContentType.FindSubmatch(meta); match != nil {
+		return string(match[1])
+	}
+	return ""
+}
+
+// IsArchiveContentType reports whether sf expands a static resource of this
+// content type into a directory.
+func IsArchiveContentType(contentType string) bool {
+	switch contentType {
+	case "application/zip", "application/x-zip-compressed", "application/jar":
+		return true
+	}
+	return false
+}
+
+// staticResourceExtensions holds the content types that sf has an extension
+// for besides the ones in mimeTypeExtensions.
+var staticResourceExtensions = map[string]string{
+	"text/javascript":              "js",
+	"application/x-javascript":     "js",
+	"application/x-zip-compressed": "zip",
+	"text/x-haml":                  "haml",
+	"image/x-png":                  "png",
+	"text/xml":                     "xml",
+}
+
+// StaticResourceExtension returns the file extension, without the period, that
+// sf gives the content file of a static resource of this content type.
+func StaticResourceExtension(contentType string) string {
+	mimeType, _, _ := strings.Cut(contentType, ";")
+	if extension, ok := mimeTypeExtensions[strings.ToLower(strings.TrimSpace(mimeType))]; ok {
+		return extension
+	}
+	if extension, ok := staticResourceExtensions[contentType]; ok {
+		return extension
+	}
+	return "bin"
+}
+
 // addSourceFormatStaticResource adds the static resource that fpath belongs
 // to when the resource is stored in source format, converting it to
 // staticresources/Name.resource: an expanded directory is zipped, and a file
 // such as Name.js is renamed. It reports false for a path that is not part of
 // such a resource, which the caller then adds as it is.
 func (pb *PackageBuilder) addSourceFormatStaticResource(fpath string) (bool, error) {
-	name, content, ok := sourceFormatStaticResource(pb.Root, fpath)
+	find := StaticResourceContent
+	if pb.PreferSourceContent {
+		find = PreferredStaticResourceContent
+	}
+	name, content, ok := sourceFormatStaticResource(pb.Root, fpath, find)
 	if !ok {
 		return false, nil
 	}

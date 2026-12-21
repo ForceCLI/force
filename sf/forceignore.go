@@ -256,7 +256,13 @@ func (f *forceIgnore) check(files []string) error {
 			continue
 		}
 		directory, metaFiles := f.componentDirectory(file)
+		_, inType := f.splitAtTypeDirectory(file)
 		for _, meta := range metaFiles {
+			// A new static resource whose -meta.xml file is ignored is
+			// left out of a retrieve.
+			if len(inType) > 0 && inType[0] == "staticresources" && !isRegularFile(meta) {
+				continue
+			}
 			if f.ignores(meta) && exists(meta) {
 				return ignoredMetaFileError(meta, directory)
 			}
@@ -276,12 +282,6 @@ func (f *forceIgnore) check(files []string) error {
 				ExitCode: 1,
 				Actions: []string{"- Metadata types with content are composed of two files: a content file (ie MyApexClass.cls) and a -meta.xml file (i.e MyApexClass.cls-meta.xml). You must include both files in your .forceignore file. Or try appending “\\*” to your existing .forceignore entry.\n\n" +
 					"See <https://developer.salesforce.com/docs/atlas.en-us.sfdx_dev.meta/sfdx_dev/sfdx_dev_exclude_source.htm> for examples"},
-			}
-		}
-		if parts[0] == "staticresources" && len(parts) == 2 {
-			expanded := strings.TrimSuffix(content, ".resource")
-			if inside, err := regularFiles(expanded); err == nil && len(inside) > 0 && f.ignoresAll(inside) {
-				return newError("NoContentFoundError", "SourceComponent %s (metadata type = StaticResource) is missing its content file.", filepath.Base(expanded))
 			}
 		}
 	}

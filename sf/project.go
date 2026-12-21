@@ -238,6 +238,20 @@ func writeSourceFormat(root string, files lib.ForceMetadataFiles, query lib.Forc
 			return nil, err
 		}
 	}
+	err = stageStaticResources(staging, func(name string) string {
+		if len(locate) == 0 {
+			return ""
+		}
+		meta := locate[0]("staticresources/" + name + ".resource-meta.xml")
+		if meta == "" {
+			return ""
+		}
+		content, _ := lib.PreferredStaticResourceContent(filepath.Dir(meta), name)
+		return content
+	})
+	if err != nil {
+		return nil, err
+	}
 	stagedFiles, err := regularFiles(staging)
 	if err != nil {
 		return nil, err
@@ -255,10 +269,12 @@ func writeSourceFormat(root string, files lib.ForceMetadataFiles, query lib.Forc
 			}
 		}
 	}
+	var alone map[string]bool
 	if ignore != nil {
 		if err := ignore.check(targets); err != nil {
 			return nil, err
 		}
+		alone = ignore.withoutContent(targets)
 	}
 	var results []fileResult
 	place := func(staged, target string) error {
@@ -271,7 +287,7 @@ func writeSourceFormat(root string, files lib.ForceMetadataFiles, query lib.Forc
 			return err
 		}
 		state := "Add"
-		if ignore != nil && ignore.leavesOutRetrieved(target) {
+		if ignore != nil && (alone[target] || ignore.leavesOutRetrieved(target)) {
 			state = "Ignored"
 		} else if existing, err := os.ReadFile(target); err == nil {
 			state = "Changed"
@@ -280,6 +296,9 @@ func writeSourceFormat(root string, files lib.ForceMetadataFiles, query lib.Forc
 			}
 		}
 		if state != "Unchanged" && state != "Ignored" {
+			if err := checkExpandedTarget(target, relative); err != nil {
+				return err
+			}
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}
@@ -523,6 +542,7 @@ func newProjectConvertMdapiCmd() *cobra.Command {
 				return err
 			}
 			stop("done")
+			results = collapseExpandedResources(results)
 			if results == nil {
 				results = []fileResult{}
 			}
