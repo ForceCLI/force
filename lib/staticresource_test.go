@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -324,5 +325,104 @@ func TestStaticResourceExtension(t *testing.T) {
 		if got := StaticResourceExtension(contentType); got != want {
 			t.Errorf("extension of %q = %q, want %q", contentType, got, want)
 		}
+	}
+}
+
+func TestStaticResourceEntryWriter(t *testing.T) {
+	const scriptMeta = "<StaticResource><contentType>application/javascript</contentType></StaticResource>"
+	for name, tc := range map[string]struct {
+		local map[string]string
+		entry string
+		want  map[string]string
+	}{
+		"file with an extension": {
+			map[string]string{"staticresources/R.resource-meta.xml": scriptMeta, "staticresources/R.js": "local"},
+			"staticresources/R.resource",
+			map[string]string{"staticresources/R.js": "org", "staticresources/R.resource": ""},
+		},
+		"file with an extension and Name.resource": {
+			map[string]string{"staticresources/R.resource-meta.xml": scriptMeta, "staticresources/R.js": "local", "staticresources/R.resource": "local"},
+			"staticresources/R.resource",
+			map[string]string{"staticresources/R.js": "org", "staticresources/R.resource": "org"},
+		},
+		"Name.resource and a file of another type": {
+			map[string]string{"staticresources/R.resource-meta.xml": scriptMeta, "staticresources/R.css": "local", "staticresources/R.resource": "local"},
+			"staticresources/R.resource",
+			map[string]string{"staticresources/R.css": "local", "staticresources/R.resource": "org"},
+		},
+		"directory of a resource that is not an archive in the org": {
+			map[string]string{"staticresources/R.resource-meta.xml": scriptMeta, "staticresources/R/a.js": "local"},
+			"staticresources/R.resource",
+			map[string]string{"staticresources/R/a.js": "local", "staticresources/R.resource": "org"},
+		},
+		"another type": {
+			map[string]string{"staticresources/R.resource-meta.xml": scriptMeta, "staticresources/R.js": "local"},
+			"classes/R.cls",
+			map[string]string{"staticresources/R.js": "local", "classes/R.cls": "org"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeStaticResourceFixture(t, root, tc.local)
+			if err := StaticResourceEntryWriter(root, EntryDiskWriter(root))(tc.entry, strings.NewReader("org")); err != nil {
+				t.Fatal(err)
+			}
+			for file, want := range tc.want {
+				data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
+				if string(data) != want || (want == "") != os.IsNotExist(err) {
+					t.Errorf("%s = %q, %v, want %q", file, data, err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestExtractArchive(t *testing.T) {
+	archive := func(names ...string) []byte {
+		var buffer bytes.Buffer
+		writer := zip.NewWriter(&buffer)
+		for _, name := range names {
+			entry, err := writer.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry.Write([]byte("org"))
+		}
+		writer.Close()
+		return buffer.Bytes()
+	}
+	parent := t.TempDir()
+	directory := filepath.Join(parent, "R")
+	if ok, err := ExtractArchive(archive("a/", "a/b.js", "__MACOSX/a/b.js"), directory, skipMacOSEntry); !ok || err != nil {
+		t.Fatalf("extracted = %v, %v", ok, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(directory, "a", "b.js")); string(data) != "org" {
+		t.Errorf("a/b.js = %q", data)
+	}
+	if _, err := os.Stat(filepath.Join(directory, "__MACOSX")); !os.IsNotExist(err) {
+		t.Error("a skipped entry was extracted")
+	}
+	for name, data := range map[string][]byte{"not an archive": []byte("text"), "empty archive": archive(), "only directories": archive("a/")} {
+		if ok, err := ExtractArchive(data, directory, nil); ok || err != nil {
+			t.Errorf("%s: extracted = %v, %v", name, ok, err)
+		}
+	}
+	if _, err := ExtractArchive(archive("c.js", "../outside.js"), directory, nil); err == nil {
+		t.Error("an entry outside the directory was accepted")
+	}
+	for _, file := range []string{"outside.js", "R/c.js"} {
+		if _, err := os.Stat(filepath.Join(parent, filepath.FromSlash(file))); !os.IsNotExist(err) {
+			t.Errorf("%s was written from an archive with an entry outside the directory", file)
+		}
+	}
+	elsewhere := t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(directory, "link")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := ExtractArchive(archive("link/b.js"), directory, nil); err == nil {
+		t.Error("an entry was written through a symbolic link")
+	}
+	if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
+		t.Errorf("files written through the link: %v", entries)
 	}
 }

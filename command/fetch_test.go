@@ -305,3 +305,95 @@ func TestFetchWriter_WritesMetadataFormatIntoNewDirectory(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func fetchResource(t *testing.T, root string, contentType string, content string) {
+	t.Helper()
+	write, err := fetchWriter(root, ForceMetadataQuery{{Name: []string{"StaticResource"}, Members: []string{"app"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpacker := newFetchUnpacker(root, write)
+	meta := "<StaticResource><contentType>" + contentType + "</contentType></StaticResource>"
+	for _, entry := range [][2]string{{"staticresources/app.resource", content}, {"staticresources/app.resource-meta.xml", meta}} {
+		if err := unpacker.handle(entry[0], strings.NewReader(entry[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unpacker.expandResources()
+}
+
+func TestFetchThenPushDeploysTheFetchedStaticResource(t *testing.T) {
+	zipped := string(buildResourceZip(t, map[string]string{"js/app.js": "org"}))
+	for name, tc := range map[string]struct {
+		contentType string
+		local       map[string]string
+		content     string
+		unpack      bool
+		zipped      bool
+	}{
+		"directory":                    {"application/zip", map[string]string{"app/js/app.js": "local"}, zipped, false, true},
+		"directory with --unpack":      {"application/zip", map[string]string{"app/js/app.js": "local"}, zipped, true, true},
+		"directory and .resource file": {"application/zip", map[string]string{"app/js/app.js": "local", "app.resource": "local"}, zipped, false, true},
+		"zip file":                     {"application/zip", map[string]string{"app.zip": "local"}, zipped, false, true},
+		"zip file with --unpack":       {"application/zip", map[string]string{"app.zip": "local"}, zipped, true, true},
+		"script":                       {"application/javascript", map[string]string{"app.js": "local"}, "org", false, false},
+		"script and .resource file":    {"application/javascript", map[string]string{"app.js": "local", "app.resource": "local"}, "org", false, false},
+		"new":                          {"application/zip", nil, zipped, false, true},
+		"new with --unpack":            {"application/zip", nil, zipped, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			oldUnpack := unpack
+			unpack = tc.unpack
+			defer func() { unpack = oldUnpack }()
+			// The name of a directory of the project can contain a period.
+			root := filepath.Join(t.TempDir(), "my.project")
+			if err := os.MkdirAll(root, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for file, content := range tc.local {
+				path := filepath.Join(root, "staticresources", filepath.FromSlash(file))
+				os.MkdirAll(filepath.Dir(path), 0o755)
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				os.WriteFile(filepath.Join(root, "staticresources", "app.resource-meta.xml"), []byte("<StaticResource><contentType>"+tc.contentType+"</contentType></StaticResource>"), 0o644)
+			}
+			fetchResource(t, root, tc.contentType, tc.content)
+
+			pb := NewPushBuilder()
+			pb.Root = root
+			if err := pb.AddMetadataItem("StaticResource", "app"); err != nil {
+				t.Fatal(err)
+			}
+			data := pb.Files[filepath.Join("staticresources", "app.resource")]
+			got := string(data)
+			if tc.zipped {
+				reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+				if err != nil {
+					t.Fatalf("pushed content is not a zip: %v", err)
+				}
+				file, err := reader.Open("js/app.js")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer file.Close()
+				var content bytes.Buffer
+				content.ReadFrom(file)
+				got = content.String()
+			}
+			if got != "org" {
+				t.Errorf("pushed content = %q, want the fetched content", got)
+			}
+			if tc.unpack {
+				if content, _ := os.ReadFile(filepath.Join(root, "staticresources", "app", "js", "app.js")); string(content) != "org" {
+					t.Errorf("unpacked file = %q", content)
+				}
+			}
+			_, hadResourceFile := tc.local["app.resource"]
+			_, err := os.Stat(filepath.Join(root, "staticresources", "app.resource"))
+			if want := hadResourceFile || tc.local == nil; (err == nil) != want {
+				t.Errorf("app.resource exists = %v, want %v", err == nil, want)
+			}
+		})
+	}
+}

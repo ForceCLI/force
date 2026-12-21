@@ -20,6 +20,10 @@ Paths to local files or directories can be passed instead of -t. The
 retrieved metadata is written back in the format of those paths, so a source
 (sfdx) format path updates the source format files.
 
+A static resource that is stored as a directory of the archive's files, or as a
+file such as staticresources/Logo.png, is updated there. Any other static
+resource is written to staticresources/<name>.resource.
+
 
 ```
 force fetch -t ApexClass [flags]

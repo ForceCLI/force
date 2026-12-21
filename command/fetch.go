@@ -1,12 +1,10 @@
 package command
 
 import (
-	"archive/zip"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +44,10 @@ and no package.xml is written.
 Paths to local files or directories can be passed instead of -t. The
 retrieved metadata is written back in the format of those paths, so a source
 (sfdx) format path updates the source format files.
+
+A static resource that is stored as a directory of the archive's files, or as a
+file such as staticresources/Logo.png, is updated there. Any other static
+resource is written to staticresources/<name>.resource.
 `,
 	Example: `
   force fetch -t=CustomObject -n=Book__c -n=Author__c
@@ -265,7 +267,7 @@ func newFetchUnpacker(root string, write RetrieveEntryHandler) *fetchUnpacker {
 	return &fetchUnpacker{
 		root:            root,
 		existingPackage: existingPackage,
-		write:           write,
+		write:           StaticResourceEntryWriter(root, write),
 	}
 }
 
@@ -300,10 +302,6 @@ func (u *fetchUnpacker) finish(problems []string) {
 // expandResources expands static resources with a zip content type into a
 // "bundle" folder
 func (u *fetchUnpacker) expandResources() {
-	if len(u.resourceMetas) == 0 {
-		return
-	}
-	resourcesMap := make(map[string]string)
 	for _, name := range u.resourceMetas {
 		file := filepath.Join(u.root, filepath.FromSlash(name))
 		data, err := os.ReadFile(file)
@@ -319,11 +317,10 @@ func (u *fetchUnpacker) expandResources() {
 		}
 		if meta.ContentType == "application/zip" {
 			resourceName := strings.TrimSuffix(filepath.Base(file), ".resource-meta.xml")
-			resourcesMap[resourceName] = filepath.Join(filepath.Dir(file), resourceName+".resource")
+			if err := ExpandStaticResource(filepath.Dir(file), resourceName); err != nil {
+				fmt.Fprintf(os.Stderr, "Could not unpack static resource %s: %s\n", resourceName, err)
+			}
 		}
-	}
-	if len(resourcesMap) > 0 {
-		unpackResources(resourcesMap)
 	}
 }
 
@@ -389,49 +386,4 @@ func buildPackageAndFetch(paths []string) {
 		write = SourceFormatEntryWriter(root, query)
 	}
 	fetchQueryTo(root, query, pb.RestoreNestedPaths(write), "Does it exist in the org?")
-}
-
-func unpackResources(resourceMap map[string]string) {
-	for _, value := range resourceMap {
-		//resourcefile := filepath.Join(root, "staticresources", value)
-		resourcefile := value
-		dest := strings.Split(value, ".")[0]
-		if err := os.MkdirAll(dest, 0755); err != nil {
-			ErrorAndExit(err.Error())
-		}
-		r, err := zip.OpenReader(resourcefile)
-		if err != nil {
-			log.Fatal(err)
-		}
-		defer r.Close()
-		for _, f := range r.File {
-			rc, err := f.Open()
-			if err != nil {
-				fmt.Println(err)
-			}
-			defer rc.Close()
-
-			path := dest
-			if !strings.HasPrefix(f.Name, "__") {
-				if f.FileInfo().IsDir() {
-					path = filepath.Join(dest, f.Name)
-					os.MkdirAll(path, f.Mode())
-				} else {
-					os.MkdirAll(filepath.Join(dest, filepath.Dir(f.Name)), 0777)
-					zf, err := os.OpenFile(
-						filepath.Join(dest, f.Name), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
-					if err != nil {
-						fmt.Println("OpenFile: ", err)
-					}
-
-					_, err = io.Copy(zf, rc)
-					if err != nil {
-						fmt.Println(err)
-						zf.Close()
-					}
-					zf.Close()
-				}
-			}
-		}
-	}
 }

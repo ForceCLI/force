@@ -3,9 +3,12 @@ package lib
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -171,6 +174,149 @@ func StaticResourceExtension(contentType string) string {
 		return extension
 	}
 	return "bin"
+}
+
+// ExtractArchive extracts the files of a zip archive into directory, except the
+// ones that skip, unless it is nil, reports true for. It reports false, and
+// writes nothing, when data is not a zip archive or has no files. An entry whose
+// path is outside the directory, or that a symbolic link in the directory would
+// place elsewhere, is an error.
+func ExtractArchive(data []byte, directory string, skip func(name string) bool) (bool, error) {
+	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if reader == nil {
+		return false, nil
+	}
+	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
+		return false, nil
+	}
+	var entries []*zip.File
+	for _, entry := range reader.File {
+		if strings.HasSuffix(entry.Name, "/") || (skip != nil && skip(entry.Name)) {
+			continue
+		}
+		if !filepath.IsLocal(filepath.FromSlash(entry.Name)) {
+			return false, fmt.Errorf("the archive for %s has a file with a path outside the resource: %s", directory, entry.Name)
+		}
+		entries = append(entries, entry)
+	}
+	for _, entry := range entries {
+		if err := extractArchiveEntry(entry, directory); err != nil {
+			return false, fmt.Errorf("could not extract %s into %s: %w", entry.Name, directory, err)
+		}
+	}
+	return len(entries) > 0, nil
+}
+
+func extractArchiveEntry(entry *zip.File, directory string) error {
+	path := directory
+	for _, part := range strings.Split(filepath.Clean(filepath.FromSlash(entry.Name)), string(os.PathSeparator)) {
+		path = filepath.Join(path, part)
+		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symbolic link", path)
+		}
+	}
+	content, err := entry.Open()
+	if err != nil {
+		return err
+	}
+	defer content.Close()
+	data, err := io.ReadAll(content)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644|entry.Mode().Perm()&0o111)
+}
+
+// skipMacOSEntry reports whether an entry of a static resource archive is one
+// that force fetch does not extract, such as __MACOSX/._a.js.
+func skipMacOSEntry(name string) bool {
+	return strings.HasPrefix(name, "__")
+}
+
+// ExpandStaticResource extracts the archive of a static resource into the
+// directory next to it that has the resource's name. The archive is
+// name.resource, or a file such as name.zip. A directory that exists is left
+// as it is, because StaticResourceEntryWriter has updated it.
+func ExpandStaticResource(typeDirectory string, name string) error {
+	directory := filepath.Join(typeDirectory, name)
+	if info, err := os.Stat(directory); err == nil && info.IsDir() {
+		return nil
+	}
+	content := directory + ".resource"
+	if _, err := os.Stat(content); err != nil {
+		found, ok := StaticResourceContent(typeDirectory, name)
+		if !ok {
+			return err
+		}
+		content = found
+	}
+	data, err := os.ReadFile(content)
+	if err != nil {
+		return err
+	}
+	extracted, err := ExtractArchive(data, directory, skipMacOSEntry)
+	if err == nil && !extracted {
+		err = fmt.Errorf("%s is not a zip archive with files", content)
+	}
+	return err
+}
+
+// StaticResourceEntryWriter returns a RetrieveEntryHandler that writes the
+// content of a static resource to where the directory root already has it: the
+// files of the expanded directory staticresources/Name, or a file such as
+// staticresources/Name.js. staticresources/Name.resource is written when it
+// exists or when root has no content of the resource. Files in an expanded
+// directory that are not in the archive are kept. Other entries are passed to
+// write.
+func StaticResourceEntryWriter(root string, write RetrieveEntryHandler) RetrieveEntryHandler {
+	return func(name string, r io.Reader) error {
+		directory, file := path.Split(name)
+		member, isContent := strings.CutSuffix(file, ".resource")
+		if directory != staticResourceDirectory+"/" || !isContent {
+			return write(name, r)
+		}
+		typeDirectory := filepath.Join(root, staticResourceDirectory)
+		content, ok := PreferredStaticResourceContent(typeDirectory, member)
+		if !ok || filepath.Ext(content) == ".resource" {
+			return write(name, r)
+		}
+		data, err := io.ReadAll(r)
+		if err != nil {
+			return err
+		}
+		_, err = os.Stat(filepath.Join(typeDirectory, file))
+		hasResourceFile := err == nil
+		info, err := os.Stat(content)
+		if err != nil {
+			return err
+		}
+		updated := true
+		if info.IsDir() {
+			updated, err = ExtractArchive(data, content, skipMacOSEntry)
+		} else if hasResourceFile && !hasContentTypeExtension(typeDirectory, member, content) {
+			// The file can be unrelated to the resource.
+			updated = false
+		} else {
+			err = os.WriteFile(content, data, 0o644)
+		}
+		if err != nil {
+			return err
+		}
+		if hasResourceFile || !updated {
+			return write(name, bytes.NewReader(data))
+		}
+		return nil
+	}
+}
+
+// hasContentTypeExtension reports whether the content file of a static resource
+// has the extension that sf gives the resource's content type.
+func hasContentTypeExtension(typeDirectory, name, content string) bool {
+	meta, err := os.ReadFile(filepath.Join(typeDirectory, name+".resource-meta.xml"))
+	return err == nil && filepath.Ext(content) == "."+StaticResourceExtension(StaticResourceContentType(meta))
 }
 
 // addSourceFormatStaticResource adds the static resource that fpath belongs
