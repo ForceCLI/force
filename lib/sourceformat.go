@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -24,6 +25,33 @@ var folderSuffixes = map[string]string{
 	"reports":    ".reportFolder",
 }
 
+// SourceFormatFolderPath returns the source format path of a folder file, given
+// its slash-separated metadata format path: reports/Sales/East-meta.xml, the
+// file of a folder in the folder Sales, is
+// reports/Sales/East.reportFolder-meta.xml. It reports false for any other
+// path.
+func SourceFormatFolderPath(metadataPath string) (string, bool) {
+	typeDirectory, _, _ := strings.Cut(metadataPath, "/")
+	folderSuffix, hasFolders := folderSuffixes[typeDirectory]
+	folder, isMeta := strings.CutSuffix(metadataPath, "-meta.xml")
+	// A folder name has no period. The -meta.xml file of a document or an
+	// email template has the extension of its content.
+	if !hasFolders || !isMeta || strings.Contains(path.Base(folder), ".") {
+		return "", false
+	}
+	return folder + folderSuffix + "-meta.xml", true
+}
+
+// isSourceFormatFolderFile reports whether a path, relative to the metadata
+// root and split into parts, is the file of a folder in source format, such as
+// reports/Sales/East.reportFolder-meta.xml.
+func isSourceFormatFolderFile(mp metapath, parts []string) bool {
+	if !mp.hasFolder || mp.onlyFolder {
+		return false
+	}
+	return len(parts) == 2 || strings.HasSuffix(parts[len(parts)-1], folderSuffixes[mp.path]+"-meta.xml")
+}
+
 // SourceFormatEntryWriter returns a RetrieveEntryHandler that converts each
 // retrieved metadata format entry to source (sfdx) format and writes it under
 // root. Objects and object translations are split into a file per child
@@ -40,14 +68,14 @@ func SourceFormatEntryWriter(root string, query ForceMetadataQuery) RetrieveEntr
 		}
 		parts := strings.Split(name, "/")
 		mp, ok := metapathForDirectory(parts[0])
+		folderPath, isFolder := SourceFormatFolderPath(name)
 		switch {
 		case !ok:
 			return write(name, r)
 		case len(parts) == 2 && (mp.name == "CustomObject" || mp.name == "CustomObjectTranslation"):
 			return writeDecomposed(write, mp.name, name, r, requested)
-		case len(parts) == 2 && folderSuffixes[parts[0]] != "" && strings.HasSuffix(name, "-meta.xml"):
-			folderName := strings.TrimSuffix(parts[1], "-meta.xml")
-			return write(parts[0]+"/"+folderName+folderSuffixes[parts[0]]+"-meta.xml", r)
+		case isFolder:
+			return write(folderPath, r)
 		case mp.contentFile || mp.onlyFolder || strings.HasSuffix(name, "-meta.xml"):
 			return write(name, r)
 		default:

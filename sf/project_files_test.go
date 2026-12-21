@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -77,15 +78,7 @@ func TestSourceComponentsAreFoundByName(t *testing.T) {
 				if _, errOut, status := run(append([]string{"project", "convert", "source", "-d", out}, tt.args...)...); status != 0 {
 					t.Fatalf("status %d, stderr %s", status, errOut)
 				}
-				var files []string
-				filepath.Walk(out, func(path string, info os.FileInfo, err error) error {
-					if err == nil && !info.IsDir() && info.Name() != "package.xml" {
-						relative, _ := filepath.Rel(out, path)
-						files = append(files, filepath.ToSlash(relative))
-					}
-					return nil
-				})
-				if got := strings.Join(files, " "); got != tt.files {
+				if got := strings.Join(convertedFiles(out), " "); got != tt.files {
 					t.Errorf("files = %s, want %s", got, tt.files)
 				}
 				if tt.object == "" {
@@ -129,4 +122,87 @@ func TestReadingSourceDeletesTheCopyWithoutIgnoredFiles(t *testing.T) {
 	if err != nil || len(left) != 0 {
 		t.Errorf("copies left = %v, err = %v", left, err)
 	}
+}
+
+func TestFoldersAreConvertedWithTheirOwnFiles(t *testing.T) {
+	project := newSourceProject(t, useTempHome(t))
+	root := filepath.Join(project, "force-app", "main", "default")
+	for name, content := range map[string]string{
+		"reports/Sales.reportFolder-meta.xml":       "<ReportFolder/>",
+		"reports/Sales/All.report-meta.xml":         "<Report/>",
+		"reports/Sales/East.reportFolder-meta.xml":  "<ReportFolder/>",
+		"reports/Sales/East/Q1.report-meta.xml":     "<Report/>",
+		"reports/Empty.reportFolder-meta.xml":       "<ReportFolder/>",
+		"dashboards/Team.dashboardFolder-meta.xml":  "<DashboardFolder/>",
+		"dashboards/Team/Goals.dashboard-meta.xml":  "<Dashboard/>",
+		"email/Notices.emailFolder-meta.xml":        "<EmailFolder/>",
+		"email/Notices/Late.emailFolder-meta.xml":   "<EmailFolder/>",
+		"email/Notices/Late/Overdue.email":          "Pay",
+		"email/Notices/Late/Overdue.email-meta.xml": "<EmailTemplate/>",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name    string
+		args    []string
+		files   string
+		members string
+	}{
+		{"report folder", []string{"-m", "Report:Sales"}, "reports/Sales-meta.xml reports/Sales/All.report reports/Sales/East-meta.xml reports/Sales/East/Q1.report", "Sales Sales/All Sales/East Sales/East/Q1"},
+		{"nested report folder", []string{"-m", "Report:Sales/East"}, "reports/Sales/East-meta.xml reports/Sales/East/Q1.report", "Sales/East Sales/East/Q1"},
+		{"folder without reports", []string{"-m", "Report:Empty"}, "reports/Empty-meta.xml", "Empty"},
+		{"report", []string{"-m", "Report:Sales/All"}, "reports/Sales/All.report", "Sales/All"},
+		{"dashboard folder", []string{"-m", "Dashboard:Team"}, "dashboards/Team-meta.xml dashboards/Team/Goals.dashboard", "Team Team/Goals"},
+		{"email folder", []string{"-m", "EmailTemplate:Notices"}, "email/Notices-meta.xml email/Notices/Late-meta.xml email/Notices/Late/Overdue.email email/Notices/Late/Overdue.email-meta.xml", "Notices Notices/Late Notices/Late/Overdue"},
+		{"directory of a type", []string{"-p", "force-app/main/default/reports"}, "reports/Empty-meta.xml reports/Sales-meta.xml reports/Sales/All.report reports/Sales/East-meta.xml reports/Sales/East/Q1.report", "Empty Sales Sales/All Sales/East Sales/East/Q1"},
+	}
+	member := regexp.MustCompile("<members>(.*?)</members>")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := t.TempDir()
+			if _, errOut, status := run(append([]string{"project", "convert", "source", "-d", out}, tt.args...)...); status != 0 {
+				t.Fatalf("status %d, stderr %s", status, errOut)
+			}
+			if got := strings.Join(convertedFiles(out), " "); got != tt.files {
+				t.Errorf("files = %s\nwant %s", got, tt.files)
+			}
+			var members []string
+			for _, match := range member.FindAllStringSubmatch(readFile(t, filepath.Join(out, "package.xml")), -1) {
+				members = append(members, match[1])
+			}
+			if got := strings.Join(members, " "); got != tt.members {
+				t.Errorf("members = %s, want %s", got, tt.members)
+			}
+		})
+	}
+
+	set := &sourceSet{roots: []string{root}}
+	for metadataPath, want := range map[string]string{
+		"reports/Sales-meta.xml":      "reports/Sales.reportFolder-meta.xml",
+		"reports/Sales/East-meta.xml": "reports/Sales/East.reportFolder-meta.xml",
+	} {
+		if got := set.localPaths(metadataPath); len(got) != 1 || got[0] != filepath.Join(root, filepath.FromSlash(want)) {
+			t.Errorf("local paths of %s = %v, want %s", metadataPath, got, want)
+		}
+	}
+}
+
+// convertedFiles returns the files under dir other than package.xml, sorted.
+func convertedFiles(dir string) []string {
+	var files []string
+	filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() && info.Name() != "package.xml" {
+			relative, _ := filepath.Rel(dir, path)
+			files = append(files, filepath.ToSlash(relative))
+		}
+		return nil
+	})
+	sort.Strings(files)
+	return files
 }

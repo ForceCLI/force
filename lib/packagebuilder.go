@@ -359,13 +359,13 @@ func (pb *PackageBuilder) addSourceFormatFile(fpath string) (bool, error) {
 	}
 
 	switch {
-	case mp.hasFolder && len(parts) == 2:
+	case isSourceFormatFolderFile(mp, parts):
 		// A folder: reports/Sales.reportFolder-meta.xml is
 		// reports/Sales-meta.xml in metadata format.
-		base := filepath.Base(withoutMetaSuffix)
-		folderName := strings.TrimSuffix(base, filepath.Ext(base))
-		pb.AddMetaToPackage(mp.name, folderName)
-		return true, pb.addConvertedFile(filepath.Join(parts[0], folderName+"-meta.xml"), fpath)
+		folderPath := strings.TrimSuffix(relativePath, "-meta.xml")
+		folderPath = strings.TrimSuffix(folderPath, filepath.Ext(folderPath))
+		pb.AddMetaToPackage(mp.name, strings.TrimPrefix(folderPath, parts[0]+string(os.PathSeparator)))
+		return true, pb.addConvertedFile(folderPath+"-meta.xml", fpath)
 	case (mp.name == "CustomObject" || mp.name == "CustomObjectTranslation") && len(parts) >= 3:
 		// objects/Account/Account.object-meta.xml or
 		// objects/Account/fields/Name__c.field-meta.xml
@@ -405,7 +405,7 @@ func sourceFormatFile(root string, fpath string) (metapath, []string, bool) {
 	// A folder file (reports/Sales.reportFolder-meta.xml) is in source
 	// format whatever its type; any other file of a type that keeps a
 	// content file beside its -meta.xml is the same in both formats.
-	if mp.contentFile && !(mp.hasFolder && len(parts) == 2) {
+	if mp.contentFile && !isSourceFormatFolderFile(mp, parts) {
 		return metapath{}, nil, false
 	}
 	return mp, parts, true
@@ -612,11 +612,21 @@ func (pb *PackageBuilder) AddMetadataItem(metadataType string, name string) erro
 	if err != nil {
 		return fmt.Errorf("Could not get metadata directry: %w", err)
 	}
-	if filePath, err := pb.findMetadataPath(metaFolder, name); err != nil {
+	filePath, err := pb.findMetadataPath(metaFolder, name)
+	if err != nil {
 		return fmt.Errorf("Could not find path for %s of type %s: %w", name, metadataType, err)
-	} else {
-		return pb.Add(filePath)
 	}
+	// In source format, the file of the folder reports/Sales is
+	// reports/Sales.reportFolder-meta.xml, beside the directory.
+	if folderSuffix, ok := folderSuffixes[filepath.Base(metaFolder)]; ok {
+		folderFile := filePath + folderSuffix + "-meta.xml"
+		if _, err := os.Stat(folderFile); err == nil {
+			if err := pb.AddFile(folderFile); err != nil {
+				return err
+			}
+		}
+	}
+	return pb.Add(filePath)
 }
 
 // objectChildDirectory returns the directory of a source-format object that

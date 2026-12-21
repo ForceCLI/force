@@ -438,6 +438,12 @@ func (s *sourceSet) localPaths(metadataPath string) []string {
 				paths = append(paths, candidate)
 			}
 		}
+		if folderPath, ok := lib.SourceFormatFolderPath(metadataPath); ok {
+			candidate := filepath.Join(root, filepath.FromSlash(folderPath))
+			if _, err := os.Stat(candidate); err == nil {
+				paths = append(paths, candidate)
+			}
+		}
 		paths = append(paths, staticResourceSourcePaths(metadataPath, root)...)
 		if len(paths) > 0 {
 			return paths

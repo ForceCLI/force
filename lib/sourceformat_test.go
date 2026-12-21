@@ -77,6 +77,10 @@ func TestSourceFormatEntryWriter_RenamesEntries(t *testing.T) {
 		{"layouts/Account-Account Layout.layout", "layouts/Account-Account Layout.layout-meta.xml"},
 		{"customMetadata/Setting.Default.md", "customMetadata/Setting.Default.md-meta.xml"},
 		{"reports/Sales-meta.xml", "reports/Sales.reportFolder-meta.xml"},
+		{"reports/Sales/East-meta.xml", "reports/Sales/East.reportFolder-meta.xml"},
+		{"email/Notices/Late-meta.xml", "email/Notices/Late.emailFolder-meta.xml"},
+		{"email/Notices/Overdue.email-meta.xml", "email/Notices/Overdue.email-meta.xml"},
+		{"documents/Logos/logo.png-meta.xml", "documents/Logos/logo.png-meta.xml"},
 		{"reports/Sales/Pipeline.report", "reports/Sales/Pipeline.report-meta.xml"},
 		{"lwc/hello/hello.js", "lwc/hello/hello.js"},
 	}
