@@ -181,6 +181,13 @@ type PackageBuilder struct {
 	// components added so far. Source format splits an object into a file per
 	// component; metadata format needs them composed into one file.
 	sourceComponents *repo.Repo
+	// deferComposing is set while AddDirectory adds files. Composing an
+	// object formats all of its formulas, so an object is composed once, after
+	// all of its components are added, rather than after each of them.
+	deferComposing bool
+	// uncomposed lists the objects and object translations with components
+	// added since they were last composed.
+	uncomposed []decomposedParent
 	// SourceFormat reports whether any file added was in source (sfdx)
 	// format and had to be converted to metadata format.
 	SourceFormat bool
@@ -188,6 +195,13 @@ type PackageBuilder struct {
 	// subdirectory of its type's directory to the path it was added from,
 	// both relative to Root and slash-separated.
 	nestedPaths map[string]string
+}
+
+// decomposedParent is an object or object translation that source format
+// splits into a file per component.
+type decomposedParent struct {
+	metadataType string
+	name         string
 }
 
 func NewPushBuilder() PackageBuilder {
@@ -399,7 +413,8 @@ func HasSourceFormatFiles(root string) (bool, error) {
 }
 
 // addDecomposedComponent adds one component of a source-format object or
-// object translation and rewrites the parent's composed metadata-format file.
+// object translation and rewrites the parent's composed metadata-format file,
+// or leaves that to AddDirectory when it is adding the component.
 // parts is the component's path relative to the root: the parent's own file
 // (objects/Account/Account.object-meta.xml) or a child component
 // (objects/Account/fields/Name__c.field-meta.xml).
@@ -417,7 +432,6 @@ func (pb *PackageBuilder) addDecomposedComponent(parentType string, parts []stri
 		return fmt.Errorf("Could not read %s: unsupported metadata", fpath)
 	}
 
-	var composed metadata.FilesGenerator
 	switch parentType {
 	case "CustomObject":
 		// A component of an object is deployed as its own type
@@ -428,21 +442,49 @@ func (pb *PackageBuilder) addDecomposedComponent(parentType string, parts []stri
 			base := strings.TrimSuffix(filepath.Base(fpath), "-meta.xml")
 			pb.AddMetaToPackage(component.Type(), parentName+"."+strings.TrimSuffix(base, filepath.Ext(base)))
 		}
-		composed = objects.ComposeFromChildren(parentName, pb.sourceComponents)
 	case "CustomObjectTranslation":
 		// Field, record type, and validation rule translations have no
 		// metadata type of their own; the object translation is deployed.
 		pb.AddMetaToPackage(parentType, parentName)
-		composed = objectTranslations.ComposeFromChildren(parentName, pb.sourceComponents)
 	default:
 		return fmt.Errorf("Could not add %s: %s is not decomposed in source format", fpath, parentType)
 	}
 
-	files, err := composed.Files(metadata.MetadataFormat)
-	if err != nil {
-		return fmt.Errorf("Could not compose %s %s: %w", parentType, parentName, err)
+	pb.markUncomposed(decomposedParent{metadataType: parentType, name: parentName})
+	if pb.deferComposing {
+		return nil
 	}
-	if pb.IsPush {
+	return pb.composeParents()
+}
+
+func (pb *PackageBuilder) markUncomposed(parent decomposedParent) {
+	for _, existing := range pb.uncomposed {
+		if existing == parent {
+			return
+		}
+	}
+	pb.uncomposed = append(pb.uncomposed, parent)
+}
+
+// composeParents writes the metadata-format file of each object and object
+// translation that has had components added since it was last composed.
+func (pb *PackageBuilder) composeParents() error {
+	parents := pb.uncomposed
+	pb.uncomposed = nil
+	if !pb.IsPush {
+		return nil
+	}
+	for _, parent := range parents {
+		var composed metadata.FilesGenerator
+		if parent.metadataType == "CustomObjectTranslation" {
+			composed = objectTranslations.ComposeFromChildren(parent.name, pb.sourceComponents)
+		} else {
+			composed = objects.ComposeFromChildren(parent.name, pb.sourceComponents)
+		}
+		files, err := composed.Files(metadata.MetadataFormat)
+		if err != nil {
+			return fmt.Errorf("Could not compose %s %s: %w", parent.metadataType, parent.name, err)
+		}
 		for relativePath, content := range files {
 			pb.Files[filepath.FromSlash(relativePath)] = content
 		}
@@ -560,6 +602,16 @@ func (pb *PackageBuilder) Add(path string) error {
 
 // AddDirectory Recursively add files contained in provided directory
 func (pb *PackageBuilder) AddDirectory(fpath string) error {
+	pb.deferComposing = true
+	err := pb.addDirectory(fpath)
+	pb.deferComposing = false
+	if composeErr := pb.composeParents(); err == nil {
+		err = composeErr
+	}
+	return err
+}
+
+func (pb *PackageBuilder) addDirectory(fpath string) error {
 	fpath, err := filepath.Abs(fpath)
 	if err != nil {
 		return fmt.Errorf("Cound not find %s: %w", fpath, err)
@@ -618,7 +670,7 @@ func (pb *PackageBuilder) AddDirectory(fpath string) error {
 				// components that are deployed like any other.
 				continue
 			}
-			err := pb.AddDirectory(dirOrFilePath)
+			err := pb.addDirectory(dirOrFilePath)
 			if err != nil {
 				return err
 			}

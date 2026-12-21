@@ -1,6 +1,7 @@
 package lib_test
 
 import (
+	"bytes"
 	"io"
 	"io/ioutil"
 	"os"
@@ -11,6 +12,7 @@ import (
 	. "github.com/onsi/ginkgo"
 	. "github.com/onsi/ginkgo/extensions/table"
 	. "github.com/onsi/gomega"
+	"github.com/sirupsen/logrus"
 )
 
 var _ = Describe("Packagebuilder", func() {
@@ -518,6 +520,37 @@ var _ = Describe("Packagebuilder", func() {
 			Expect(object).To(ContainSubstring("<fullName>Power__c</fullName>"))
 			Expect(object).To(MatchRegexp(`<formula>Score__c\s*\^\s*Score__c</formula>`))
 			Expect(pb.Metadata["CustomField"].Members).To(ConsistOf("Widget__c.Score__c", "Widget__c.Power__c"))
+		})
+
+		It("composes an object once when adding a directory of its components", func() {
+			// Composing an object formats its formulas, and logs a warning for
+			// a formula that cannot be parsed each time it does.
+			mustWrite(tempDir+"/src/objects/Widget__c/fields/Broken__c.field-meta.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Broken__c</fullName>
+    <formula>Name ~</formula>
+    <label>Broken</label>
+    <type>Text</type>
+</CustomField>
+`)
+			var warnings bytes.Buffer
+			logrus.SetOutput(&warnings)
+			defer logrus.SetOutput(os.Stderr)
+
+			Expect(pb.AddDirectory(tempDir + "/src/objects")).To(Succeed())
+			Expect(strings.Count(warnings.String(), "error formatting Broken__c")).To(Equal(1))
+			object := string(pb.Files["objects/Widget__c.object"])
+			Expect(object).To(ContainSubstring("<fullName>Broken__c</fullName>"))
+			Expect(object).To(ContainSubstring("<fullName>Score__c</fullName>"))
+		})
+
+		It("adds a file to an object composed from a directory", func() {
+			Expect(pb.AddDirectory(tempDir + "/src/objects/Widget__c/fields")).To(Succeed())
+			Expect(string(pb.Files["objects/Widget__c.object"])).ToNot(ContainSubstring("<label>Widget</label>"))
+			Expect(pb.AddFile(tempDir + "/src/objects/Widget__c/Widget__c.object-meta.xml")).To(Succeed())
+			object := string(pb.Files["objects/Widget__c.object"])
+			Expect(object).To(ContainSubstring("<label>Widget</label>"))
+			Expect(object).To(ContainSubstring("<fullName>Score__c</fullName>"))
 		})
 
 		It("gives the same result when the files are added one at a time", func() {
