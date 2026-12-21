@@ -3,6 +3,7 @@ package command
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -135,6 +136,9 @@ func runPush(metadataTypes []string, metadataNames []string, resourcePaths []str
 			resourcepathsToPush = append(resourcepathsToPush, replaceComponentWithBundle(fsPath))
 		}
 		resourcePaths = resourcepathsToPush
+		if err := checkPathsExist(resourcePaths); err != nil {
+			ErrorAndExit("%s", err.Error())
+		}
 
 		pushByPaths(resourcePaths, deployOptions, displayOptions, smartFlowVersion)
 	} else if len(metadataTypes) == 1 {
@@ -142,6 +146,46 @@ func runPush(metadataTypes []string, metadataNames []string, resourcePaths []str
 	} else {
 		pushMetadataTypes(metadataTypes, deployOptions, displayOptions, smartFlowVersion)
 	}
+}
+
+// maxMissingPaths is the most paths that checkPathsExist lists.
+const maxMissingPaths = 10
+
+// checkPathsExist returns an error that lists the paths that cannot be read. A
+// missing path can otherwise make the source directory of the other paths
+// ambiguous, and an existing file is then reported as the problem.
+func checkPathsExist(paths []string) error {
+	var problems []string
+	quoted := false
+	for _, path := range paths {
+		_, err := os.Stat(path)
+		if err == nil {
+			continue
+		}
+		if len(path) > 1 && strings.HasPrefix(path, "\"") && strings.HasSuffix(path, "\"") {
+			quoted = true
+		}
+		reason := err.Error()
+		if errors.Is(err, os.ErrNotExist) {
+			reason = "no such file or directory"
+		}
+		problems = append(problems, fmt.Sprintf("%s: %s", path, reason))
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	message := "Could not find the paths to push:"
+	for i, problem := range problems {
+		if i == maxMissingPaths {
+			message += fmt.Sprintf("\n  and %d more", len(problems)-i)
+			break
+		}
+		message += "\n  " + problem
+	}
+	if quoted {
+		message += "\nThe quotes are part of the path. git status --short prints them around a name that has a space; git diff --name-only does not."
+	}
+	return errors.New(message)
 }
 
 // sourceDirFromPaths finds the directory that holds the metadata type
