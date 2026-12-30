@@ -3,6 +3,7 @@ package command
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/xml"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -203,6 +204,7 @@ func TestImportFiles_ZipsExpandedStaticResource(t *testing.T) {
 	want := []string{
 		"classes/ProjectController.cls",
 		"classes/ProjectController.cls-meta.xml",
+		"package.xml",
 		"staticresources/Leaflet.resource",
 		"staticresources/Leaflet.resource-meta.xml",
 	}
@@ -221,5 +223,140 @@ func TestImportFiles_ZipsExpandedStaticResource(t *testing.T) {
 	sort.Strings(entries)
 	if wantEntries := []string{"images/marker.png", "leaflet.js"}; !reflect.DeepEqual(entries, wantEntries) {
 		t.Errorf("zip entries = %v, want %v", entries, wantEntries)
+	}
+}
+
+func packageMembers(t *testing.T, packageXml []byte) map[string][]string {
+	t.Helper()
+	var p Package
+	if err := xml.Unmarshal(packageXml, &p); err != nil {
+		t.Fatalf("could not parse package.xml: %v\n%s", err, packageXml)
+	}
+	members := make(map[string][]string)
+	for _, metaType := range p.Types {
+		names := append([]string(nil), metaType.Members...)
+		sort.Strings(names)
+		members[metaType.Name] = names
+	}
+	return members
+}
+
+// An sfdx package directory without a package.xml, with its components in
+// main/default and in another directory below it, is converted to metadata
+// format and gets a package.xml listing every component.
+func TestImportFiles_GeneratesPackageXmlForPackageDirectory(t *testing.T) {
+	root := t.TempDir()
+	writeImportFixture(t, root, map[string]string{
+		"main/default/classes/ProjectController.cls":          "public class ProjectController {}",
+		"main/default/classes/ProjectController.cls-meta.xml": "<ApexClass/>",
+		"main/default/objects/Project__c/Project__c.object-meta.xml": `<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <label>Project</label>
+    <nameField>
+        <label>Project Name</label>
+        <type>Text</type>
+    </nameField>
+    <pluralLabel>Projects</pluralLabel>
+    <sharingModel>ReadWrite</sharingModel>
+</CustomObject>
+`,
+		"main/default/objects/Project__c/fields/Budget__c.field-meta.xml": `<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Budget__c</fullName>
+    <label>Budget</label>
+    <precision>18</precision>
+    <scale>2</scale>
+    <type>Currency</type>
+</CustomField>
+`,
+		"main/default/tabs/Project__c.tab-meta.xml":                  "<CustomTab/>",
+		"main/default/lwc/projectList/projectList.js":                "export default class {}",
+		"main/default/lwc/projectList/projectList.js-meta.xml":       "<LightningComponentBundle/>",
+		"main/default/lwc/projectList/__tests__/projectList.test.js": "test",
+		"integrations/classes/Webhook.cls":                           "public class Webhook {}",
+		"integrations/classes/Webhook.cls-meta.xml":                  "<ApexClass/>",
+		".sfdx/classes/Ignored.cls":                                  "public class Ignored {}",
+		".sfdx/classes/Ignored.cls-meta.xml":                         "<ApexClass/>",
+	})
+
+	files, err := importFiles(root)
+	if err != nil {
+		t.Fatalf("importFiles failed: %v", err)
+	}
+	want := []string{
+		"classes/ProjectController.cls",
+		"classes/ProjectController.cls-meta.xml",
+		"classes/Webhook.cls",
+		"classes/Webhook.cls-meta.xml",
+		"lwc/projectList/projectList.js",
+		"lwc/projectList/projectList.js-meta.xml",
+		"objects/Project__c.object",
+		"package.xml",
+		"tabs/Project__c.tab",
+	}
+	if got := importFileNames(files); !reflect.DeepEqual(got, want) {
+		t.Fatalf("imported files:\n got %v\nwant %v", got, want)
+	}
+	wantMembers := map[string][]string{
+		"ApexClass":                {"ProjectController", "Webhook"},
+		"CustomField":              {"Project__c.Budget__c"},
+		"CustomObject":             {"Project__c"},
+		"CustomTab":                {"Project__c"},
+		"LightningComponentBundle": {"projectList"},
+	}
+	if got := packageMembers(t, files["package.xml"]); !reflect.DeepEqual(got, wantMembers) {
+		t.Errorf("package.xml members:\n got %v\nwant %v", got, wantMembers)
+	}
+	object := string(files[filepath.FromSlash("objects/Project__c.object")])
+	if !strings.Contains(object, "<fullName>Budget__c</fullName>") {
+		t.Errorf("expected the composed object to contain the Budget__c field, got:\n%s", object)
+	}
+}
+
+// A directory in metadata format without a package.xml gets one listing its
+// components.
+func TestImportFiles_GeneratesPackageXmlForMetadataFormat(t *testing.T) {
+	root := t.TempDir()
+	writeImportFixture(t, root, map[string]string{
+		"classes/ProjectController.cls":          "public class ProjectController {}",
+		"classes/ProjectController.cls-meta.xml": "<ApexClass/>",
+		"tabs/Project__c.tab":                    "<CustomTab/>",
+	})
+
+	files, err := importFiles(root)
+	if err != nil {
+		t.Fatalf("importFiles failed: %v", err)
+	}
+	want := []string{
+		"classes/ProjectController.cls",
+		"classes/ProjectController.cls-meta.xml",
+		"package.xml",
+		"tabs/Project__c.tab",
+	}
+	if got := importFileNames(files); !reflect.DeepEqual(got, want) {
+		t.Fatalf("imported files:\n got %v\nwant %v", got, want)
+	}
+	wantMembers := map[string][]string{
+		"ApexClass": {"ProjectController"},
+		"CustomTab": {"Project__c"},
+	}
+	if got := packageMembers(t, files["package.xml"]); !reflect.DeepEqual(got, wantMembers) {
+		t.Errorf("package.xml members:\n got %v\nwant %v", got, wantMembers)
+	}
+}
+
+// A directory with neither a package.xml nor a metadata type directory is an
+// error, as is one that does not exist.
+func TestImportFiles_RequiresMetadata(t *testing.T) {
+	root := t.TempDir()
+	writeImportFixture(t, root, map[string]string{
+		"docs/README.md": "notes",
+	})
+	if _, err := importFiles(root); err == nil || !strings.Contains(err.Error(), "no package.xml") {
+		t.Errorf("expected an error about the missing package.xml, got %v", err)
+	}
+	if _, err := importFiles(filepath.Join(root, "missing")); err == nil {
+		t.Errorf("expected an error for a directory that does not exist")
 	}
 }

@@ -294,10 +294,11 @@ git diff HEAD^ --name-only --diff-filter=ACM | force push -f -   # files listed 
 
 A static resource can be stored expanded, as `fetch -u` and `sf` write a zip resource: `staticresources/Logo/` holds the archive's files beside `staticresources/Logo.resource-meta.xml`. `push`, `import`, and `force --sf project deploy start` zip the directory and deploy it as `staticresources/Logo.resource`; nothing is written to the local directory. When both the directory and `Logo.resource` exist, the directory is deployed. `fetch` and `force --sf project retrieve start` update the files of a resource that is stored this way. A resource that `sf` stores under the extension of its content type, such as `staticresources/Logo.png`, is deployed as `Logo.resource`, and is updated by `fetch`. Pushing any file inside an expanded resource deploys the whole resource.
 
-`import` deploys a whole directory that has a `package.xml`, in metadata or source format:
+`import` deploys a whole directory, in metadata or source format. A `package.xml` in the directory is deployed as it is. Without one, `import` generates a `package.xml` listing every component in the metadata type directories in the directory or below it, so an sfdx package directory such as `force-app`, with its components in `force-app/main/default`, can be deployed:
 
 ```
 force import                                   # deploys ./src
+force import -d force-app                      # deploys force-app/main/default with a generated package.xml
 force import -d my-dir -c -t                   # validate only, running all tests
 force import -d my-dir -I                      # show deployment progress interactively
 ```

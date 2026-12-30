@@ -44,7 +44,7 @@ func init() {
 var importCmd = &cobra.Command{
 	Use:   "import",
 	Short: "Import metadata from a local directory",
-	Long: `Deploy the metadata in a directory that holds a package.xml.
+	Long: `Deploy the metadata in a directory.
 
 The directory may be in metadata format or in source (sfdx) format. Source
 format files are converted before they are deployed: the field, record type
@@ -52,12 +52,18 @@ and other component files under objects/<Object>/ are composed into the
 object's file, a folder file such as reports/Sales.reportFolder-meta.xml is
 deployed as reports/Sales-meta.xml, and a -meta.xml file of a type with no
 content file (tabs/Project__c.tab-meta.xml) is deployed without the suffix.
-The directory's package.xml is deployed as it is.
+
+A package.xml in the directory is deployed as it is. Without one, import
+generates a package.xml that lists every component in the metadata type
+directories (classes, objects, and so on) in the directory or below it, so
+an sfdx package directory such as force-app, whose components are in
+force-app/main/default, can be deployed.
 `,
 	Example: `
   force import
   force import -directory=my_metadata -c -r -v
   force import -checkonly -runalltests
+  force import -d force-app
 `,
 	Run: func(cmd *cobra.Command, args []string) {
 		options := getDeploymentOptions(cmd)
@@ -105,10 +111,6 @@ func sourceDir(cmd *cobra.Command) string {
 }
 
 func runImport(root string, options ForceDeployOptions, displayOptions *deployOutputOptions, smartFlowVersion bool) {
-	if _, err := os.Stat(filepath.Join(root, "package.xml")); os.IsNotExist(err) {
-		ErrorAndExit(" \n" + filepath.Join(root, "package.xml") + "\ndoes not exist")
-	}
-
 	files, err := importFiles(root)
 	if err != nil {
 		ErrorAndExit(err.Error())
@@ -146,7 +148,14 @@ func runImport(root string, options ForceDeployOptions, displayOptions *deployOu
 // -meta.xml file of a type with no content file loses the suffix. The
 // directory's own package.xml and destructive changes manifests are deployed
 // as they are.
+//
+// A directory without a package.xml gets one listing every component found.
+// Its metadata type directories can be below it, as in an sfdx package
+// directory (force-app/main/default/classes).
 func importFiles(root string) (ForceMetadataFiles, error) {
+	if _, err := os.Stat(filepath.Join(root, "package.xml")); os.IsNotExist(err) {
+		return packagedImportFiles(root)
+	}
 	sourceFormat, err := HasSourceFormatFiles(root)
 	if err != nil {
 		return nil, err
@@ -183,6 +192,77 @@ func importFiles(root string) (ForceMetadataFiles, error) {
 		files[path] = data
 	}
 	return files, nil
+}
+
+// packagedImportFiles reads the components in the metadata type directories
+// under root, converting any in source format, and adds a package.xml that
+// lists them.
+func packagedImportFiles(root string) (ForceMetadataFiles, error) {
+	if _, err := os.Stat(root); err != nil {
+		return nil, err
+	}
+	metadataRoots, err := findMetadataRoots(root)
+	if err != nil {
+		return nil, err
+	}
+	if len(metadataRoots) == 0 {
+		return nil, fmt.Errorf("%s has no package.xml and no metadata type directories", root)
+	}
+	pb := NewPushBuilder()
+	pb.DeferComposing()
+	for _, metadataRoot := range metadataRoots {
+		pb.Root = metadataRoot
+		entries, err := os.ReadDir(metadataRoot)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() || !IsMetadataDirectory(entry.Name()) {
+				continue
+			}
+			if err := pb.AddDirectory(filepath.Join(metadataRoot, entry.Name())); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := pb.Compose(); err != nil {
+		return nil, err
+	}
+	return pb.ForceMetadataFiles(), nil
+}
+
+// findMetadataRoots returns dir and the directories below it that hold a
+// metadata type directory, such as force-app/main/default holding classes.
+// The metadata type directories themselves and hidden directories are not
+// searched.
+func findMetadataRoots(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var roots, subdirectories []string
+	holdsMetadata := false
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		if IsMetadataDirectory(entry.Name()) {
+			holdsMetadata = true
+			continue
+		}
+		subdirectories = append(subdirectories, filepath.Join(dir, entry.Name()))
+	}
+	if holdsMetadata {
+		roots = append(roots, dir)
+	}
+	for _, subdirectory := range subdirectories {
+		found, err := findMetadataRoots(subdirectory)
+		if err != nil {
+			return nil, err
+		}
+		roots = append(roots, found...)
+	}
+	return roots, nil
 }
 
 // readImportFiles reads the regular files under root that include accepts,
