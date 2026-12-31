@@ -366,6 +366,30 @@ force test -f junit AccountTest > results.xml
 force test --integration MyIntegrationTest   # an @IntegrationTest class
 ```
 
+### Apex Jobs
+
+`force jobs` shows the most recently submitted batch, queueable, future, scheduled, and test jobs in the org's `AsyncApexJob` object and queries them again every 5 seconds. Jobs with the status Holding, Queued, Preparing, or Processing are listed first, followed by completed, failed, and aborted jobs. Both groups are ordered from the most recently submitted. For each job the table shows the status, type, class, batches processed, failed batches, submission time, and elapsed time. The lines below the table show the ID, dates, and error message of the selected job.
+
+```
+force jobs                           # monitor jobs; arrow keys select a job, r refreshes, q quits
+force jobs --interval 30s            # query every 30 seconds
+force jobs --type BatchApex --type Queueable
+force jobs --status Processing,Queued,Failed
+force jobs --class AccountCleanupBatch
+force jobs list                      # print the jobs once, from the most recently submitted
+force jobs list --status Failed --format json
+```
+
+The `Batch queue` line counts the unfinished batch jobs in the whole org, whatever the filters are:
+
+```
+Batch queue: 5 of 5 active · 12 of 100 holding in flex queue · 3 tokens pending
+```
+
+Salesforce runs up to 5 batch jobs at a time unless the org's limit has been changed, and holds up to 100 more in the flex queue. The active count is the `BatchApex` jobs with the status Queued, Preparing, or Processing. The holding count is the `BatchApex` jobs with the status Holding. The token count is the `ApexToken` jobs that have not completed: Salesforce creates one for every call to `Database.executeBatch`, and moves a job out of the flex queue when it processes a token.
+
+Every refresh makes two REST API requests: one for the table and one for the batch queue line. Three kinds of job are left out of the table unless `--type` or `--all` is used: `ApexToken` jobs, `BatchApexWorker` jobs, which Salesforce creates for every 10,000 records a batch job processes, and `ScheduledApex` jobs with the status `Queued`, which exist for every scheduled job that has a next run. `--limit` sets the number of jobs shown; the default is 100.
+
 ### Debug Logs And Trace Flags
 
 ```

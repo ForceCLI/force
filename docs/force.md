@@ -34,6 +34,7 @@ force
 * [force fetch](force_fetch.md)	 - Export specified artifact(s) to a local directory
 * [force field](force_field.md)	 - Manage SObject fields
 * [force import](force_import.md)	 - Import metadata from a local directory
+* [force jobs](force_jobs.md)	 - Monitor Apex jobs
 * [force limits](force_limits.md)	 - Display current limits
 * [force log](force_log.md)	 - Fetch debug logs
 * [force login](force_login.md)	 - Log into Salesforce and store a session token
