@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	. "github.com/ForceCLI/force/error"
+	. "github.com/ForceCLI/force/lib"
 	"github.com/spf13/cobra"
 )
 
@@ -17,6 +18,7 @@ func init() {
 	restCmd.AddCommand(restPutCmd)
 	restCmd.AddCommand(restDeleteCmd)
 	restCmd.PersistentFlags().BoolP("absolute", "A", false, "use URL as-is (do not prepend /services/data/vXX.0)")
+	restCmd.PersistentFlags().BoolP("verbose", "v", false, "write each HTTP request and response line and headers to stderr, with credentials redacted")
 	RootCmd.AddCommand(restCmd)
 }
 
@@ -30,6 +32,7 @@ var restCmd = &cobra.Command{
   force rest post "/tooling/sobjects/CustomField/00D9A0000000TgcUAE" path/to/definition.json
   force rest put "/tooling/sobjects/CustomField/00D9A0000000TgcUAE" path/to/definition.json
   force rest delete "/sobjects/Account/001D000000INjVe"
+  force rest post -v /sobjects/Task/quickActions/UpdatePriority body.json
 `,
 }
 
@@ -43,6 +46,7 @@ var restGetCmd = &cobra.Command{
   force rest get -A /services/data/
 `,
 	Run: func(cmd *cobra.Command, args []string) {
+		setRESTTrace(cmd)
 		absolute, _ := cmd.Flags().GetBool("absolute")
 		runGet(args[0], absolute)
 	},
@@ -87,6 +91,7 @@ var restDeleteCmd = &cobra.Command{
   force rest delete /connect/referral-management/assignment-rules/My_Rule
 `,
 	Run: func(cmd *cobra.Command, args []string) {
+		setRESTTrace(cmd)
 		absolute, _ := cmd.Flags().GetBool("absolute")
 		runDelete(args[0], absolute)
 	},
@@ -94,7 +99,15 @@ var restDeleteCmd = &cobra.Command{
 
 type postPatchPutFn func(url string, input []byte, absolute bool)
 
+// setRESTTrace turns on the HTTP trace to stderr when --verbose is given.
+func setRESTTrace(cmd *cobra.Command) {
+	if verbose, _ := cmd.Flags().GetBool("verbose"); verbose {
+		SetHTTPTrace(os.Stderr)
+	}
+}
+
 func runPostPatchPut(fn postPatchPutFn, cmd *cobra.Command, args []string) {
+	setRESTTrace(cmd)
 	var data []byte
 	var err error
 	absolute, _ := cmd.Flags().GetBool("absolute")

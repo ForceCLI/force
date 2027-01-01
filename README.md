@@ -238,10 +238,14 @@ force cometd subscribe /topic/My_Push_Topic
 
 ### REST API
 
-Paths are relative to `/services/data/vXX.0` unless `-A` is given.
+Paths are relative to `/services/data/vXX.0` unless `-A` is given. With
+`-v`, each request's method and URL, the response's status line, and the
+headers of both are written to stderr. The values of the Authorization, DPoP,
+X-SFDC-Session, Cookie and Set-Cookie headers are replaced with `[redacted]`.
 
 ```
 force rest get /limits
+force rest post -v /sobjects/Account account.json
 force rest get "/tooling/query?q=SELECT Id FROM ApexClass"
 force rest get -A /services/data/
 force rest post /sobjects/Account account.json

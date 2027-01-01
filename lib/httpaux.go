@@ -107,6 +107,7 @@ func doRequest(request *http.Request, clientOptions ...clientOption) (res *http.
 	for _, option := range clientOptions {
 		option(client)
 	}
+	traceClient(client)
 	return client.Do(request)
 }
 

@@ -12,6 +12,7 @@ Execute a REST request
   force rest post "/tooling/sobjects/CustomField/00D9A0000000TgcUAE" path/to/definition.json
   force rest put "/tooling/sobjects/CustomField/00D9A0000000TgcUAE" path/to/definition.json
   force rest delete "/sobjects/Account/001D000000INjVe"
+  force rest post -v /sobjects/Task/quickActions/UpdatePriority body.json
 
 ```
 
@@ -20,6 +21,7 @@ Execute a REST request
 ```
   -A, --absolute   use URL as-is (do not prepend /services/data/vXX.0)
   -h, --help       help for rest
+  -v, --verbose    write each HTTP request and response line and headers to stderr, with credentials redacted
 ```
 
 ### Options inherited from parent commands

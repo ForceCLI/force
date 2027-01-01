@@ -28,6 +28,7 @@ force rest delete <url> [flags]
   -a, --account username    account username to use
   -V, --apiversion string   API version to use
       --config string       config directory to use (default: .force)
+  -v, --verbose             write each HTTP request and response line and headers to stderr, with credentials redacted
 ```
 
 ### SEE ALSO
